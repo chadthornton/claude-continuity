@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an ops wall someone glances at between sessions
+   IDEA a transit network map: projects are lines, rows are stations, live ones lit
+   PICTURE every project as a card of station nodes grouped by area, kind as colour, live ringed, quiet faded
+   COLOUR black and white, one mint field for the headline figures; kinds blue, orange, aqua
+   TYPE Space Grotesk 700 + Inter
+   LAYOUT mint band with finding, figures and week scrubber; card grid below; details panel docks right on wide screens, under on phones */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#111,#efefef);--mute:light-dark(#6b6b6b,#9c9c9c);--line:light-dark(#e3e3e3,#2a2a2a);--card:light-dark(#fff,#151515);--mint:light-dark(#b8f5d0,#123826);--mintink:light-dark(#0a2a1a,#b8f5d0);--k1:light-dark(#257de0,#338ced);--k2:light-dark(#f47230,#e76624);--k3:light-dark(#00b894,#00a888);--k4:light-dark(#111,#efefef);--live:light-dark(#e4002b,#ff4d6a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.fig-n{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.top{background:var(--mint);color:var(--mintink)}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:balance;max-width:28ch}
+.sub{margin:0;font-size:15px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px 24px;margin:20px 0 16px}
+.fig-n{font-size:clamp(28px,4vw,40px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.fig-l{font-size:13px}
+.scrub{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.scrub input[type=range]{flex:1 1 240px;accent-color:var(--mintink);height:44px}
+.scrub output{font-weight:600;white-space:nowrap;min-width:12ch}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.chip{font:13px Inter,sans-serif;border:1px solid currentColor;background:transparent;color:inherit;border-radius:999px;padding:8px 12px;min-height:36px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--mintink);color:var(--mint)}
+.chip:focus-visible,.node:focus-visible{outline:2px solid var(--live);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);padding:12px max(4vw,16px);border-bottom:1px solid var(--line)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+@media(min-width:1000px){.wrap{grid-template-columns:minmax(0,1fr) 340px}.side{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;border-left:1px solid var(--line)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:16px max(4vw,16px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;transition:opacity .2s}
+.card.quiet{opacity:.45}
+.card h2{font-size:17px;margin:0;display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.card h2 small{font:12px Inter,sans-serif;color:var(--mute);white-space:nowrap}
+.spark{display:flex;align-items:flex-end;gap:2px;height:22px;margin:6px 0 8px}
+.spark i{flex:1;background:var(--line);border-radius:2px 2px 0 0;min-height:2px}
+.spark i.on{background:var(--ink)}
+.area{font-size:12px;color:var(--mute);margin:6px 0 2px}
+.nodes{display:flex;flex-wrap:wrap;gap:6px}
+.node{width:18px;height:18px;border-radius:50%;border:2px solid var(--c,var(--mute));background:var(--c,transparent);padding:0;cursor:pointer;position:relative;transition:opacity .2s}
+.node.k0{background:transparent}
+.node.ms{border-radius:3px;transform:rotate(45deg) scale(.85)}
+.node.dim{opacity:.22}
+.node.live{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--live)}
+.node.sel{outline:2px solid var(--ink);outline-offset:3px}
+.loose{font-size:12px;color:var(--mute);margin-top:6px}
+.none{font-size:13px;color:var(--mute)}
+.side{padding:16px max(4vw,16px)}
+@media(min-width:1000px){.side{padding:16px 20px}}
+.side h2{font-size:22px;margin:0 0 4px;line-height:1.1}
+.side dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:14px;margin:12px 0}
+.side dt{color:var(--mute)}
+.side dd{margin:0}
+.bars{display:flex;align-items:flex-end;gap:3px;height:60px;margin:8px 0 2px}
+.bars i{flex:1;background:var(--ink);border-radius:2px 2px 0 0;min-height:1px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 8px;border-radius:4px;max-width:260px;display:none;z-index:9}
+details{padding:0 max(4vw,16px) 32px}
+summary{cursor:pointer;padding:12px 0;font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.card,.node{transition:none}}
+</style>
+</head>
+<body>
+<section class="band top">
+  <h1 id="finding">Loading the map…</h1>
+  <p class="sub" id="asof"></p>
+  <div class="figs" id="figs"></div>
+  <div class="scrub">
+    <label for="wk">Week</label>
+    <input type="range" id="wk" min="0" max="11" value="11" step="1">
+    <output id="wkl" for="wk"></output>
+  </div>
+  <div class="ctl" id="states" aria-label="Row states shown"></div>
+</section>
+<div class="legend" aria-label="Legend">
+  <span><b class="node" style="--c:var(--k1)"></b>Feature</span>
+  <span><b class="node" style="--c:var(--k2)"></b>Maintenance</span>
+  <span><b class="node" style="--c:var(--k3)"></b>Scaling</span>
+  <span><b class="node ms" style="--c:var(--k4)"></b>Milestone</span>
+  <span><b class="node k0"></b>Kind not set</span>
+  <span><b class="node live" style="--c:var(--mute)"></b>Running now</span>
+  <span><b class="node dim" style="--c:var(--mute)"></b>No work that week</span>
+</div>
+<div class="wrap">
+  <main class="grid" id="grid"></main>
+  <aside class="side" id="side" aria-live="polite"><p class="none">Select a station to see its row. Shift-click adds to the selection.</p></aside>
+</div>
+<details><summary>All rows as a table</summary><div class="scroll"><table id="tbl"></table></div></details>
+<div id="tip" role="tooltip"></div>
+<script>
+{
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KIND = {feature: 1, maintenance: 2, scaling: 3, milestone: 4};
+const KNAME = {1: "Feature", 2: "Maintenance", 3: "Scaling", 4: "Milestone", 0: "Kind not set"};
+const STATES = ["active", "planned", "parked", "done", "other"];
+const S = {data: null, week: 0, states: new Set(["active", "planned", "parked"]), sel: new Set()};
+try { const k = JSON.parse(localStorage.getItem("cmap.states")); if (Array.isArray(k)) S.states = new Set(k); } catch (e) {}
+const $ = id => document.getElementById(id);
+const key = (p, r) => p.name + "/" + r.name;
+const fmtWeek = d => new Date(d + "T00:00:00").toLocaleDateString(undefined, {month: "short", day: "numeric"});
+const wkIdx = () => S.week;                         // 0 = the newest week
+const rowOn = r => (r.weekly[wkIdx()] || 0) > 0 || (wkIdx() === 0 && r.live);
+const projOn = p => (p.weekly.sessions[wkIdx()] || 0) + (p.weekly.board[wkIdx()] || 0) > 0 || (wkIdx() === 0 && p.live);
+
+function figures(d) {
+  const rows = d.projects.flatMap(p => p.rows);
+  const w = wkIdx();
+  const fig = (n, l) => `<div><div class="fig-n">${n}</div><div class="fig-l">${esc(l)}</div></div>`;
+  $("figs").innerHTML = [
+    fig(d.projects.filter(projOn).length + " of " + d.projects.length, w === 0 ? "projects with work this week" : "projects with work that week"),
+    fig(rows.filter(r => r.live).length, "rows running now"),
+    fig(rows.filter(r => r.state === "active").length, "rows active on their boards"),
+    fig(rows.filter(r => !r.kind).length, "rows without a kind"),
+  ].join("");
+  const busy = d.projects.filter(projOn).length;
+  $("finding").textContent = w === 0
+    ? `${busy} of ${d.projects.length} projects had work this week; ${d.projects.filter(p => p.live).length} are running now`
+    : `${busy} of ${d.projects.length} projects had work in the week of ${fmtWeek(d.weeks[w])}`;
+}
+
+function node(p, r) {
+  const k = KIND[r.kind] || 0, cls = ["node", "k" + k];
+  if (k === 4) cls.push("ms");
+  if (!rowOn(r)) cls.push("dim");
+  if (r.live && wkIdx() === 0) cls.push("live");
+  if (S.sel.has(key(p, r))) cls.push("sel");
+  const style = k ? `style="--c:var(--k${k})"` : "";
+  return `<button type="button" class="${cls.join(" ")}" ${style} data-k="${esc(key(p, r))}" aria-label="${esc(r.name)}, ${esc(r.status || "no status")}, ${esc(KNAME[k])}${r.live ? ", running now" : ""}"></button>`;
+}
+
+function card(p) {
+  const rows = p.rows.filter(r => S.states.has(r.state));
+  const max = Math.max(1, ...p.weekly.sessions.map((n, i) => n + p.weekly.board[i]));
+  const spark = p.weekly.sessions.map((n, i) => [n + p.weekly.board[i], i]).reverse()
+    .map(([n, i]) => `<i class="${i === wkIdx() ? "on" : ""}" style="height:${Math.round(100 * n / max)}%" title="${esc(fmtWeek(S.data.weeks[i]))}: ${n}"></i>`).join("");
+  const groups = new Map();
+  for (const r of rows) { const a = r.area || ""; if (!groups.has(a)) groups.set(a, []); groups.get(a).push(r); }
+  const names = [...groups.keys()].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+  const body = !p.board ? `<p class="none">No board.</p>`
+    : rows.length === 0 ? `<p class="none">No rows in the states shown.</p>`
+    : names.map(a => (groups.size > 1 || a ? `<div class="area">${esc(a || "No area")}</div>` : "") + `<div class="nodes">${groups.get(a).map(r => node(p, r)).join("")}</div>`).join("");
+  const loose = p.loose.worktrees.length ? `<div class="loose">${p.loose.worktrees.length} worktree${p.loose.worktrees.length > 1 ? "s" : ""} not matched to a row</div>` : "";
+  return `<article class="card${projOn(p) ? "" : " quiet"}"><h2>${esc(p.name)}<small>${p.live ? "running · " : ""}${esc(p.last_activity || "")}</small></h2><div class="spark" aria-hidden="true">${spark}</div>${body}${loose}</article>`;
+}
+
+function render() {
+  const d = S.data;
+  figures(d);
+  $("wkl").textContent = wkIdx() === 0 ? "This week" : "Week of " + fmtWeek(d.weeks[wkIdx()]);
+  const score = p => (p.live ? 1e6 : 0) + p.weekly.sessions[wkIdx()] + p.weekly.board[wkIdx()];
+  const order = [...d.projects].sort((a, b) => score(b) - score(a) || (b.last_activity || "").localeCompare(a.last_activity || ""));
+  $("grid").innerHTML = order.map(card).join("");
+  $("states").innerHTML = STATES.map(s => `<button type="button" class="chip" aria-pressed="${S.states.has(s)}" data-s="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join("");
+  side();
+}
+
+function find(k) { for (const p of S.data.projects) for (const r of p.rows) if (key(p, r) === k) return [p, r]; return null; }
+
+function side() {
+  const picked = [...S.sel].map(find).filter(Boolean);
+  if (!picked.length) { $("side").innerHTML = `<p class="none">Select a station to see its row. Shift-click adds to the selection.</p>`; return; }
+  if (picked.length > 1) {
+    $("side").innerHTML = `<h2>${picked.length} rows selected</h2><ul>${picked.map(([p, r]) => `<li>${esc(p.name)} / ${esc(r.name)}</li>`).join("")}</ul><button type="button" class="chip" id="clr">Clear</button>`;
+    return;
+  }
+  const [p, r] = picked[0], w = S.data.weeks, max = Math.max(1, ...r.weekly);
+  const dd = (t, v) => v == null || v === "" ? "" : `<dt>${t}</dt><dd>${esc(v)}</dd>`;
+  $("side").innerHTML = `<h2>${esc(r.name)}</h2><div class="none">${esc(p.name)}${r.area ? " · " + esc(r.area) : ""}</div>
+    <dl>${dd("Status", r.status)}${dd("Kind", KNAME[KIND[r.kind] || 0])}${dd("Size", r.size)}${dd("Steps", r.open == null ? "" : `${r.open} open, ${r.done} done`)}${dd("Last session", r.last_activity)}
+    ${r.sessions.length ? `<dt>Worktrees</dt><dd>${r.sessions.map(s => esc(s.name) + " (" + esc(s.state) + ", " + esc(s.activity) + ")").join("<br>")}</dd>` : ""}</dl>
+    <div class="fig-l">Session files changed in its worktrees, by week</div>
+    <div class="bars">${[...r.weekly].reverse().map(n => `<i style="height:${Math.round(100 * n / max)}%" title="${n}"></i>`).join("")}</div>
+    <div class="axis"><span>${esc(fmtWeek(w[w.length - 1]))}</span><span>${esc(fmtWeek(w[0]))}</span></div>
+    ${p.review_url ? `<p><a href="${esc(p.review_url)}">Board review page</a></p>` : ""}`;
+}
+
+function table() {
+  const rows = S.data.projects.flatMap(p => p.rows.map(r => [p, r]));
+  $("tbl").innerHTML = `<thead><tr><th>Project</th><th>Row</th><th>Area</th><th>Status</th><th>Kind</th><th>Live</th><th>Last session</th><th>Open</th></tr></thead><tbody>` +
+    rows.map(([p, r]) => `<tr><td>${esc(p.name)}</td><td>${esc(r.name)}</td><td>${esc(r.area)}</td><td>${esc(r.status)}</td><td>${esc(r.kind)}</td><td>${r.live ? "yes" : ""}</td><td>${esc(r.last_activity)}</td><td class="n">${esc(r.open)}</td></tr>`).join("") + "</tbody>";
+}
+
+$("wk").addEventListener("input", e => { S.week = S.data.weeks.length - 1 - Number(e.target.value); render(); });
+document.addEventListener("click", e => {
+  const n = e.target.closest(".node[data-k]"), s = e.target.closest("[data-s]");
+  if (n) { const k = n.dataset.k; if (e.shiftKey) { S.sel.has(k) ? S.sel.delete(k) : S.sel.add(k); } else { S.sel = S.sel.has(k) && S.sel.size === 1 ? new Set() : new Set([k]); } render(); }
+  else if (s) { S.states.has(s.dataset.s) ? S.states.delete(s.dataset.s) : S.states.add(s.dataset.s); try { localStorage.setItem("cmap.states", JSON.stringify([...S.states])); } catch (e2) {} render(); }
+  else if (e.target.id === "clr") { S.sel.clear(); render(); }
+});
+const tip = $("tip");
+document.addEventListener("pointerover", e => {
+  const n = e.target.closest(".node[data-k]"); if (!n) { tip.style.display = "none"; return; }
+  const f = find(n.dataset.k); if (!f) return;
+  const [p, r] = f;
+  tip.innerHTML = `<b>${esc(r.name)}</b><br>${esc(p.name)} · ${esc(r.status)} · ${esc(KNAME[KIND[r.kind] || 0])}${r.live ? "<br>Running now" : ""}`;
+  const b = n.getBoundingClientRect();
+  tip.style.display = "block";
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, b.left) + "px";
+  tip.style.top = (b.bottom + 8 + tip.offsetHeight > innerHeight ? b.top - tip.offsetHeight - 8 : b.bottom + 8) + "px";
+});
+
+fetch("map.json").then(r => r.json()).then(d => {
+  S.data = d;
+  $("wk").max = d.weeks.length - 1; $("wk").value = d.weeks.length - 1;
+  $("asof").textContent = `Snapshot ${new Date(d.now * 1000).toLocaleString()} · ${d.projects.length} projects, ${d.projects.filter(p => p.board).length} with boards · rows running when a worktree or subagent was active in the last ${d.live_minutes} minutes`;
+  render(); table();
+}).catch(() => { $("finding").textContent = "The map's data did not load."; $("asof").textContent = "map.json is missing or unreadable; rerun lib/continuity-map and republish it."; });
+}
+</script>
+</body>
+</html>

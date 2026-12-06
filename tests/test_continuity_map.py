@@ -116,5 +116,12 @@ expect('M13 board-less project: no rows, its sessions by week, live from its wor
        l.get('board') is False and l.get('rows') == [] and l.get('weekly', {}).get('sessions') == [0, 0, 1, 0] and l.get('live') is True, l)
 expect('M14 a project named like another keeps its own sessions', P.get('app-old', {}).get('weekly', {}).get('sessions') == [1, 0, 0, 0], P.get('app-old'))
 
+# M15. --publish-dir stages the page and the data, without local paths.
+pub = os.path.join(base, 'pub')
+r = subprocess.run([MAP, '--root', root, '--weeks', '4', '--publish-dir', pub], env=env, capture_output=True, text=True)
+pj = json.load(open(os.path.join(pub, 'map.json'))) if os.path.exists(os.path.join(pub, 'map.json')) else {'projects': [{'path': 1}]}
+expect('M15 publish dir holds index.html and map.json without paths, nothing on stdout',
+       r.returncode == 0 and r.stdout == '' and os.path.exists(os.path.join(pub, 'index.html')) and all('path' not in p for p in pj['projects']) and len(pj['projects']) == 3, r.stderr)
+
 print(f'\n{len(fails)} failed' if fails else '\nall passed')
 sys.exit(1 if fails else 0)

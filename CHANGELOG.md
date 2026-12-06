@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Coverage map page (`lib/continuity-map.html`): projects as cards of row nodes by area, coloured by kind, ringed when running, faded when quiet in the scrubbed week; `continuity-map --publish-dir` stages it with its data for a private artifact.
 - `lib/continuity-map`: one JSON snapshot of every board under ~/Projects (rows, folded state, kind, what runs now, weekly board and session activity) for the coverage map page; reads boards only through the audit.
 - Optional `kind: feature | maintenance | scaling` on a row, beside the existing `milestone`; the audit reports it and the coverage map colors rows by it.
 

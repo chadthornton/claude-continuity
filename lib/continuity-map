@@ -7,6 +7,9 @@
 #     --root   folder holding the projects (default ~/Projects)
 #     --weeks  history length in 7-day bins, newest first (default 12)
 #     --out    write the JSON here instead of stdout
+#     --publish-dir DIR  write DIR/index.html (continuity-map.html) and DIR/map.json
+#              (paths left out) for publish_files; refreshing the published map
+#              is this, then publish_files with map.json alone
 #
 # Boards are read through continuity-audit (the only board reader), one per
 # project, in parallel, with PR lookups off. wt:status --all runs once and each
@@ -36,13 +39,14 @@ set -u
 LIB="$(cd "$(dirname "$0")" && pwd)"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: continuity-map needs jq" >&2; exit 3; }
 
-ROOT="$HOME/Projects"; WEEKS=12; OUT=""
+ROOT="$HOME/Projects"; WEEKS=12; OUT=""; PUB=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) ROOT="$2"; shift 2 ;;
     --weeks) WEEKS="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
-    *) echo "usage: continuity-map [--root DIR] [--weeks N] [--out FILE]" >&2; exit 2 ;;
+    --publish-dir) PUB="$2"; shift 2 ;;
+    *) echo "usage: continuity-map [--root DIR] [--weeks N] [--out FILE] [--publish-dir DIR]" >&2; exit 2 ;;
   esac
 done
 [ -d "$ROOT" ] || { echo "SKIP: no folder $ROOT" >&2; exit 3; }
@@ -96,4 +100,7 @@ jq -n --argjson now "$NOW" --argjson weeks "$WEEKS" --arg root "$ROOT" \
   --slurpfile hist <(for f in "$tmp"/hist/*; do [ -f "$f" ] && jq -R -s -c --arg n "$(basename "$f")" '{($n): [split("\n")[] | select(. != "") | tonumber]}' "$f"; done | jq -s 'add // {}') \
   -f "$LIB/continuity-map.jq" > "$tmp/out.json" || { echo "continuity-map: assembly failed" >&2; exit 1; }
 
-if [ -n "$OUT" ]; then mv "$tmp/out.json" "$OUT"; else cat "$tmp/out.json"; fi
+if [ -n "$PUB" ]; then
+  mkdir -p "$PUB" && cp "$LIB/continuity-map.html" "$PUB/index.html" && jq -c 'del(.projects[].path)' "$tmp/out.json" > "$PUB/map.json" || exit 1
+fi
+if [ -n "$OUT" ]; then mv "$tmp/out.json" "$OUT"; elif [ -z "$PUB" ]; then cat "$tmp/out.json"; fi
