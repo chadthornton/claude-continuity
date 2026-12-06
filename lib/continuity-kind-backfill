@@ -1,0 +1,95 @@
+#!/bin/bash
+# continuity-kind-backfill — propose `kind` for every feature row that has none,
+# across the boards under a projects folder; with --apply, write and save them.
+#
+#   continuity-kind-backfill [--root DIR] [--out DIR] [--apply]
+#   continuity-kind-backfill --file BOARD [--out DIR] [--apply]
+#
+# A guess reads the row's name, summary and next (not its steps): scaling words
+# first, then maintenance words, else feature. Each written row gets `kind` and
+# `inferred: [..., kind]` so a review can confirm it. Rows that already have a
+# kind (milestones) and workflows are left alone.
+#
+# Sweep mode skips a board with uncommitted .continuity/ edits or with a running
+# worktree (wt:status --all, read now) — another writer may be on it. --file
+# edits that one board with neither check: for the board this session owns.
+#
+# Out (default: a temp dir, printed): <project>.yml edited copies, all.diff,
+# proposals.tsv (project row kind word), skipped.tsv (project reason).
+# Every edited board must give the same cb_facts as before except the row's
+# kind and inferred; a board that doesn't is reported and never written.
+# --apply copies each edited board over the original, then runs
+# CONTINUITY_BACKFILL_SAVE (default: continuity-save with a message) in its
+# project. Tests: CONTINUITY_BACKFILL_WT names the wt:status --all --tsv command.
+# Exit: 0 ok · 1 a board failed the facts check · 2 usage
+set -u
+LIB="$(cd "$(dirname "$0")" && pwd)"
+. "$LIB/continuity-board.sh"
+ROOT="$HOME/Projects"; OUT=""; APPLY=0; FILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root) ROOT="$2"; shift 2 ;;
+    --out) OUT="$2"; shift 2 ;;
+    --file) FILE="$2"; shift 2 ;;
+    --apply) APPLY=1; shift ;;
+    *) echo "usage: continuity-kind-backfill [--root DIR | --file BOARD] [--out DIR] [--apply]" >&2; exit 2 ;;
+  esac
+done
+[ -n "$OUT" ] || OUT=$(mktemp -d)
+mkdir -p "$OUT"; rm -f "$OUT"/*.yml
+: > "$OUT/all.diff"; printf 'project\trow\tkind\tword\n' > "$OUT/proposals.tsv"; : > "$OUT/skipped.tsv"
+SAVE="${CONTINUITY_BACKFILL_SAVE:-$LIB/../skills/wrap-up/continuity-save}"
+bad=0
+
+classify() {   # stdin: a row's name, summary and next; prints kind TAB the word that decided it
+  local t w; t=$(tr 'A-Z' 'a-z')
+  w=$(grep -oE '\b(scal(e|ing|ability)|perf(ormance)?|latency|throughput|capacity|cach(e|ing)|rate.?limit|cost|concurren(t|cy)|multi.?project|fleet|bulk|batch)\b' <<<"$t" | head -1)
+  [ -n "$w" ] && { printf 'scaling\t%s\n' "$w"; return; }
+  w=$(grep -oE '\b(fix(es)?|bugs?|followups?|follow-ups?|hygiene|clean.?ups?|upgrades?|migrat(e|ion)|deps|dependenc(y|ies)|security|maintenance|maintain|refactor|ci|tooling|ops|backups?|monitoring|hardening|debt|chores?|rename|deprecat(e|ion)|repair)\b' <<<"$t" | head -1)
+  [ -n "$w" ] && { printf 'maintenance\t%s\n' "$w"; return; }
+  printf 'feature\t\n'
+}
+# the facts a backfill may change, blanked: row kind (column 5), rowx inferred (column 7)
+facts_fixed() { cb_facts | awk -F'\t' -v OFS='\t' '$1 == "row" { $5 = "" } $1 == "rowx" { $7 = "" } { print }'; }
+
+one() {   # project-name board-path
+  local p=$1 b=$2 e="$OUT/$1.yml" n=0 name text k why inf facts
+  cp "$b" "$e"
+  facts=$(cb_facts < "$b")
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    text=$(cb_row "$name" < "$b" | awk 'NR == 1 { print; next } /^ +(next_steps|steps|claims|in_progress|artifacts):/ { exit } { print }')
+    IFS=$'\t' read -r k why < <(printf '%s\n' "$text" | classify)
+    inf=$(printf '%s\n' "$facts" | awk -F'\t' -v r="$name" '$1 == "rowx" && $2 == "features" && $3 == r { print $7 }')
+    cb_set_field "$name" kind "$k" < "$e" > "$e.t" && mv "$e.t" "$e"
+    cb_set_field "$name" inferred "[${inf:+${inf//,/, }, }kind]" < "$e" > "$e.t" && mv "$e.t" "$e"
+    printf '%s\t%s\t%s\t%s\n' "$p" "$name" "$k" "$why" >> "$OUT/proposals.tsv"; n=$((n + 1))
+  done < <(printf '%s\n' "$facts" | awk -F'\t' '$1 == "row" && $2 == "features" && $5 == "" { print $3 }')
+  if [ "$n" -eq 0 ]; then rm -f "$e"; printf '%s\tevery row has a kind\n' "$p" >> "$OUT/skipped.tsv"; return; fi
+  if [ "$(facts_fixed < "$b")" != "$(facts_fixed < "$e")" ]; then
+    echo "FACTS CHANGED: $p — not written" >&2; printf '%s\tthe edit changed more than kind; not written\n' "$p" >> "$OUT/skipped.tsv"; rm -f "$e"; bad=1; return
+  fi
+  diff -u --label "$p/.continuity/feature-status.yml" --label "$p/.continuity/feature-status.yml (kind)" "$b" "$e" >> "$OUT/all.diff"
+  if [ "$APPLY" = 1 ]; then
+    cp "$e" "$b"
+    (cd "$(dirname "$(dirname "$b")")" && "$SAVE" "continuity: kind on every row (inferred, backfill)") >/dev/null 2>&1 \
+      || printf '%s\twritten, but the save failed: commit it there\n' "$p" >> "$OUT/skipped.tsv"
+  fi
+}
+
+if [ -n "$FILE" ]; then
+  [ -f "$FILE" ] || { echo "no board at $FILE" >&2; exit 2; }
+  one "$(basename "$(cd "$(dirname "$FILE")/.." && pwd)")" "$FILE"
+else
+  if [ -n "${CONTINUITY_BACKFILL_WT:-}" ]; then wt=$("$CONTINUITY_BACKFILL_WT" 2>/dev/null)
+  else wt=$(zsh -c 'source "$HOME/.config/cc/worktree.zsh" && wt:status --all --tsv' 2>/dev/null); fi
+  for b in "$ROOT"/*/.continuity/feature-status.yml; do
+    [ -f "$b" ] || continue
+    d=$(cd "$(dirname "$b")/.." && pwd -P); p=$(basename "$d")
+    if [ -n "$(git -C "$d" status --porcelain -- .continuity 2>/dev/null)" ]; then printf '%s\tuncommitted .continuity edits\n' "$p" >> "$OUT/skipped.tsv"; continue; fi
+    if printf '%s\n' "$wt" | awk -F'\t' -v r="$d" '$1 == r && $5 == "running" { f = 1 } END { exit !f }'; then printf '%s\ta session is running on it\n' "$p" >> "$OUT/skipped.tsv"; continue; fi
+    one "$p" "$b"
+  done
+fi
+echo "out: $OUT · rows: $(($(wc -l < "$OUT/proposals.tsv") - 1)) · boards: $(ls "$OUT"/*.yml 2>/dev/null | wc -l | tr -d ' ') · skipped: $(wc -l < "$OUT/skipped.tsv" | tr -d ' ')$([ "$APPLY" = 1 ] && echo ' · applied')"
+exit $bad
