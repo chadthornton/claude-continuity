@@ -49,8 +49,8 @@ classify() {   # stdin: a row's name, summary and next; prints kind TAB the word
   [ -n "$w" ] && { printf 'maintenance\t%s\n' "$w"; return; }
   printf 'feature\t\n'
 }
-# the facts a backfill may change, blanked: row kind (column 5), rowx inferred (column 7)
-facts_fixed() { cb_facts | awk -F'\t' -v OFS='\t' '$1 == "row" { $5 = "" } $1 == "rowx" { $7 = "" } { print }'; }
+# the facts a backfill may change, blanked: row kind, rowx inferred, and gotcha line numbers (rows above them grow)
+facts_fixed() { cb_facts | awk -F'\t' -v OFS='\t' '$1 == "row" { $5 = "" } $1 == "rowx" { $7 = "" } $1 == "gotcha" { $2 = ""; $4 = "" } { print }'; }
 
 one() {   # project-name board-path
   local p=$1 b=$2 e="$OUT/$1.yml" n=0 name text k why inf facts

@@ -33,6 +33,8 @@ BOARD = '''features:
 workflows:
   weekly:
     trigger: "Weekly"
+gotchas:
+  - "Rows above me grow; my line number moves"
 '''
 
 
