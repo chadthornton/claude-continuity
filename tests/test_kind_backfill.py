@@ -61,9 +61,15 @@ write(wt, '#!/bin/bash\nprintf "repo\\tpath\\tname\\tverdict\\tstate\\n"\n'
 os.chmod(wt, 0o755)
 log = os.path.join(base, 'saves')
 save = os.path.join(base, 'save')
-write(save, f'#!/bin/bash\npwd -P >> {log}\n')
+write(save, f'#!/bin/bash\necho "$(pwd -P) $*" >> {log}\n')
 os.chmod(save, 0o755)
-env = dict(ENV, CONTINUITY_BACKFILL_WT=wt, CONTINUITY_BACKFILL_SAVE=save)
+sess = os.path.join(base, 'sessions'); os.makedirs(sess)
+env = dict(ENV, CONTINUITY_BACKFILL_WT=wt, CONTINUITY_BACKFILL_SAVE=save, CONTINUITY_BACKFILL_SESSIONS=sess)
+import re, time
+busy = project(root, 'busy')                         # a session open in the main checkout, no worktree
+write(os.path.join(sess, re.sub(r'[^A-Za-z0-9-]', '-', busy), 's.jsonl'), '{}\n')
+stale = project(root, 'stale')                       # its last session ended long ago
+sp = os.path.join(sess, re.sub(r'[^A-Za-z0-9-]', '-', stale), 's.jsonl'); write(sp, '{}\n'); os.utime(sp, (time.time() - 7200,) * 2)
 
 
 def run(*args):
@@ -81,13 +87,15 @@ r, out = run()
 expect('K1 exit 0', r.returncode == 0, r.stderr)
 props = [l.split('\t') for l in read(f'{out}/proposals.tsv').splitlines()[1:]]
 expect('K1 a kind per row without one; milestone and workflow rows left alone',
-       [(p[1], p[2]) for p in props] == [('checkout', 'feature'), ('bugfixes', 'maintenance'), ('speed', 'scaling')], props)
+       [(p[1], p[2]) for p in props if p[0] == 'clean'] == [('checkout', 'feature'), ('bugfixes', 'maintenance'), ('speed', 'scaling')], props)
 expect('K1 steps do not decide the kind ("Fix" in a step)', props and props[0][3] == '', props)
 skipped = dict(l.split('\t') for l in read(f'{out}/skipped.tsv').splitlines())
 expect('K1 dirty and live boards skipped with reasons',
        skipped.get('dirty') == 'uncommitted .continuity edits' and skipped.get('live') == 'a session is running on it', skipped)
+expect('K1 a session in the main checkout counts as running; an old one does not',
+       skipped.get('busy') == 'a session is running on it' and 'stale' not in skipped, skipped)
 expect('K1 nothing written, nothing saved', read(f'{clean}/.continuity/feature-status.yml') == BOARD and not os.path.exists(log))
-e = read(f'{out}/clean.yml')
+e = read(f'{out}/boards/clean.yml')
 expect('K1 kind and inferred inside each row; an existing inferred list kept',
        '      - { step: "Fix the flaky payment test", done: false }\n    kind: feature\n    inferred: [kind]\n  bugfixes:' in e
        and '    inferred: [size, kind]\n    kind: scaling\n\n  # the launch is a milestone' in e
@@ -97,10 +105,20 @@ expect('K1 the diff names the project', '--- clean/.continuity/feature-status.ym
 # K2. --apply writes the clean board and saves it in its project; a rerun proposes nothing there.
 r, out = run('--apply')
 expect('K2 applied: board written, save run in the project',
-       r.returncode == 0 and read(f'{clean}/.continuity/feature-status.yml') == e and read(log).strip() == clean, (r.stderr, read(log)))
+       r.returncode == 0 and read(f'{clean}/.continuity/feature-status.yml') == e and clean + ' -m continuity: kind on every row (inferred, backfill)' in read(log).splitlines(), (r.stderr, read(log)))
 git(clean, 'commit', '-qam', 'saved')
 r, out = run()
 expect('K2 rerun: every row has a kind now', 'clean\tevery row has a kind' in read(f'{out}/skipped.tsv'), read(f'{out}/skipped.tsv'))
+
+# K4. --out keeps files it did not write.
+keep = os.path.join(base, 'out', 'keep.yml'); write(keep, 'mine\n')
+r, out = run()
+expect('K4 --out leaves other files alone', read(keep) == 'mine\n', os.listdir(out))
+
+# K5. --apply with no working wt:status writes nothing: it can't tell which boards are busy.
+before = read(f'{stale}/.continuity/feature-status.yml')
+r = subprocess.run([BF, '--root', root, '--out', os.path.join(base, 'o5'), '--apply'], env=dict(env, CONTINUITY_BACKFILL_WT='/nonexistent'), capture_output=True, text=True)
+expect('K5 apply refused without wt:status', r.returncode != 0 and read(f'{stale}/.continuity/feature-status.yml') == before, r.stdout + r.stderr)
 
 # K3. --file edits one board without the dirty/live checks.
 r2 = subprocess.run([BF, '--file', os.path.join(live, '.continuity/feature-status.yml'), '--out', os.path.join(base, 'o3')], env=env, capture_output=True, text=True)

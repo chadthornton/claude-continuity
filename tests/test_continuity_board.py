@@ -64,6 +64,16 @@ expect('B4 new field before trailing blank and comment', rc == 0 and out == 'fea
 rc, out = cb('cb_set_field', BOARD, 'beta', 'kind', '')
 expect('B5 field removed, spacing kept', rc == 0 and out == BOARD.replace('    kind: milestone\n', ''), out)
 
+# B6. Replacing a field written as a block list at the field's own indent drops its items.
+b6 = 'features:\n  a:\n    status: x\n    inferred:\n    - area\n    - size\n    next: "n"\n'
+rc, out = cb('cb_set_field', b6, 'a', 'inferred', '[kind]')
+expect('B6 block-list field replaced whole', rc == 0 and out == 'features:\n  a:\n    status: x\n    inferred: [kind]\n    next: "n"\n', out)
+
+# B7. cb_row_head: a row's lines before its first list (steps, claims), for reading its name, summary and next.
+rc, out = cb('cb_row_head', 'features:\n  a:\n    status: x\n    summary: >\n      steps: not a field\n    next: "n"\n    next_steps:\n      - { step: "s", done: false }\n    owner: o\n', 'a')
+expect('B7 row head stops at the first list field, not at text inside a summary',
+       rc == 0 and out == '  a:\n    status: x\n    summary: >\n      steps: not a field\n    next: "n"\n', out)
+
 # K1. The reader reports any kind value on the row record; no kind is empty.
 rc, out = cb('cb_facts', BOARD.replace('    status: parked\n', '    status: parked\n    kind: scaling\n'))
 rows = {l.split('\t')[2]: l.split('\t')[4] for l in out.splitlines() if l.startswith('row\t')}

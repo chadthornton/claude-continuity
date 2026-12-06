@@ -14,6 +14,7 @@
 #   cb_row <name>     one row's block, verbatim. Exit 1 when there is no such row
 #   cb_names          row names, one per line
 #   cb_gotchas        the top-level `gotchas:` block, verbatim
+#   cb_row_head <name> the row up to its first list field (see below)
 #   cb_blocks         one line per row: section, name, the row block with its
 #                     lines joined by \001 (to compare two versions of a board)
 #   cb_facts          tab-separated records, one per line:
@@ -297,6 +298,10 @@ cb_names()   { LC_ALL=C awk -v mode=names "$CB_AWK"; }
 cb_gotchas() { LC_ALL=C awk -v mode=gotchas "$CB_AWK"; }
 cb_facts()   { LC_ALL=C awk -v mode=facts "$CB_AWK"; }
 cb_blocks()  { LC_ALL=C awk -v mode=blocks "$CB_AWK"; }
+# cb_row_head <name>: the row's lines before its first list field (next_steps,
+# steps, claims, in_progress, artifacts): its name, status, summary and next,
+# for reading what the row is about without its steps.
+cb_row_head() { cb_row "$1" | LC_ALL=C awk 'NR == 1 { print; next } { match($0, /^ */); i = RLENGTH } F == "" && $0 !~ /^[ ]*$/ { F = i } i == F && $0 ~ /^ *(next_steps|steps|claims|in_progress|artifacts):/ { exit } { print }'; }
 
 # --- writers: each reads the board on stdin and prints the edited board.
 # Values are YAML scalars the caller has already quoted (a JSON string is a
@@ -388,7 +393,7 @@ skipping && op == "areas" && top == "areas" { next }
 op == "setting" && top == "settings" && !blank && ind($0) == 2 && keyof($0) == key && !done { print "  " key ": " value; done = 1; next }
 op == "field" && inrow && !done && blank && (top == "features" || top == "workflows") { HELD = HELD $0 "\n"; next }
 op == "field" && (top == "features" || top == "workflows") && !blank {
-  if (cont && ind($0) > CF) next                     # the replaced field went on over several lines
+  if (cont && (ind($0) > CF || (ind($0) == CF && $0 ~ /^ *-/))) next   # the replaced field went on: deeper lines, or a block list at its own indent
   cont = 0
   if (R < 0) R = ind($0)
   if (ind($0) == R && $0 !~ /^ *-/) {

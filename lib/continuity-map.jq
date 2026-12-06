@@ -21,15 +21,16 @@ def lines: split("\n") | map(select(. != ""));
 900 as $live_s
 | ($projects | lines | map(split("\t") | {path: .[0], board: (.[1] == "1"), name: (.[0] | split("/") | last)})) as $plist
 | ($plist | map({key: (.path | encode), value: .name}) | from_entries) as $byenc
+| ($byenc | keys | sort_by(-length)) as $encs
 | ($wt | lines | .[1:] | map(split("\t") | {repo: .[0], name: .[2], verdict: .[3], state: .[4], activity: .[9]})) as $wts
 | ($sessions | lines | map(split("\t") | {t: (.[0] | tonumber), dir: (.[1] | ltrimstr("./") | split("/")[0])})
+   # the project whose encoded path is the longest prefix (whole, or followed by "-":
+   # a worktree, or a session started in a subfolder)
    | map(. as $s
-     | if $byenc[$s.dir] then $s + {project: $byenc[$s.dir], wt: null}
-       elif ($s.dir | contains("--claude-worktrees-")) then
-         ($s.dir | index("--claude-worktrees-")) as $i
-         | ($byenc[$s.dir[0:$i]]) as $p
-         | if $p then $s + {project: $p, wt: $s.dir[($i + 19):]} else empty end
-       else empty end)) as $sess
+     | (first($encs[] as $e | select($s.dir == $e or ($s.dir | startswith($e + "-"))) | $e)) as $k
+     | select($k != null)
+     | ($s.dir[($k | length):]) as $rest
+     | $s + {project: $byenc[$k], wt: (if ($rest | startswith("--claude-worktrees-")) then $rest[19:] else null end)})) as $sess
 | {
     generated: ($now | todate),
     now: $now,
@@ -42,7 +43,9 @@ def lines: split("\n") | map(select(. != ""));
       | ($audits[0][$p.name]) as $a
       | select($p.board or ($ps | length) > 0 or ($pw | length) > 0)
       | (($a.rows // []) | map(select(.section == "features"))) as $rows
-      | ($ps | map(select(.wt != null)) | map(.wt as $w | . + {row: ([$rows[] | .name as $n | select($w | guesses($n)) | $n] | first)})) as $wsess
+      # a worktree's row: the audit's match for a worktree that exists (owner or name), else the name guess
+      | (($a.sessions.items // []) | map(select(.row != null) | {key: .name, value: .row}) | from_entries) as $owned
+      | ($ps | map(select(.wt != null)) | map(.wt as $w | . + {row: ($owned[$w] // ([$rows[] | .name as $n | select($w | guesses($n)) | $n] | first))})) as $wsess
       | {
           name: $p.name,
           path: $p.path,
@@ -57,7 +60,7 @@ def lines: split("\n") | map(select(. != ""));
             | ($wsess | map(select(.row == $r.name))) as $rf
             | {
                 name: $r.name, section: $r.section, status: $r.status, state: ($r.status | fold),
-                kind: $r.kind, area: $r.area, size: $r.size, open: $r.open, done: $r.done,
+                kind: ($r.kind | if type == "string" then ascii_downcase else . end), area: $r.area, size: $r.size, open: $r.open, done: $r.done,
                 live: (($rs | any(.running == true)) or ($rf | any(.t > $now - $live_s))),
                 sessions: [$rs[] | {name, state, activity}],
                 weekly: bins($rf | map(.t)),
@@ -66,8 +69,8 @@ def lines: split("\n") | map(select(. != ""));
           ],
           loose: (($wsess | map(select(.row == null))) as $l
                   | {weekly: bins($l | map(.t)),
-                     worktrees: ([($l | map(.wt)[]), ($pw | map(.name) | map(select(. as $n | $rows | all(. as $r | ($n | guesses($r.name)) | not))))[]] | unique)})
+                     worktrees: ([($l | map(.wt)[]), ($pw | map(.name) | map(select(. as $n | ($owned[$n] == null) and ($rows | all(. as $r | ($n | guesses($r.name)) | not)))))[]] | unique)})
         }
-      | . + {live: ((.rows | any(.live)) or ($pw | any(.state == "running")) or ($ps | any(.t > $now - $live_s)))}
+      | . + {live: ((.rows | any(.live)) or ($pw | any(.state == "running" and .verdict != "orphan")) or ($ps | any(.t > $now - $live_s)))}
     ]
   }

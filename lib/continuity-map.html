@@ -105,6 +105,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 {
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const KIND = {feature: 1, maintenance: 2, scaling: 3, milestone: 4};
+const kindOf = r => Object.hasOwn(KIND, r.kind) ? KIND[r.kind] : 0;
 const KNAME = {1: "Feature", 2: "Maintenance", 3: "Scaling", 4: "Milestone", 0: "Kind not set"};
 const STATES = ["active", "planned", "parked", "done", "other"];
 const S = {data: null, week: 0, states: new Set(["active", "planned", "parked"]), sel: new Set()};
@@ -125,7 +126,7 @@ function figures(d) {
     fig(d.projects.filter(projOn).length + " of " + d.projects.length, w === 0 ? "projects with work this week" : "projects with work that week"),
     fig(rows.filter(r => r.live).length, "rows running now"),
     fig(rows.filter(r => r.state === "active").length, "rows active on their boards"),
-    fig(rows.filter(r => !r.kind).length, "rows without a kind"),
+    fig(rows.filter(r => !kindOf(r)).length, "rows without a kind"),
   ].join("");
   const busy = d.projects.filter(projOn).length;
   $("finding").textContent = w === 0
@@ -134,7 +135,7 @@ function figures(d) {
 }
 
 function node(p, r) {
-  const k = KIND[r.kind] || 0, cls = ["node", "k" + k];
+  const k = kindOf(r), cls = ["node", "k" + k];
   if (k === 4) cls.push("ms");
   if (!rowOn(r)) cls.push("dim");
   if (r.live && wkIdx() === 0) cls.push("live");
@@ -181,7 +182,7 @@ function side() {
   const [p, r] = picked[0], w = S.data.weeks, max = Math.max(1, ...r.weekly);
   const dd = (t, v) => v == null || v === "" ? "" : `<dt>${t}</dt><dd>${esc(v)}</dd>`;
   $("side").innerHTML = `<h2>${esc(r.name)}</h2><div class="none">${esc(p.name)}${r.area ? " · " + esc(r.area) : ""}</div>
-    <dl>${dd("Status", r.status)}${dd("Kind", KNAME[KIND[r.kind] || 0])}${dd("Size", r.size)}${dd("Steps", r.open == null ? "" : `${r.open} open, ${r.done} done`)}${dd("Last session", r.last_activity)}
+    <dl>${dd("Status", r.status)}${dd("Kind", KNAME[kindOf(r)])}${dd("Size", r.size)}${dd("Steps", r.open == null ? "" : `${r.open} open, ${r.done} done`)}${dd("Last session", r.last_activity)}
     ${r.sessions.length ? `<dt>Worktrees</dt><dd>${r.sessions.map(s => esc(s.name) + " (" + esc(s.state) + ", " + esc(s.activity) + ")").join("<br>")}</dd>` : ""}</dl>
     <div class="fig-l">Session files changed in its worktrees, by week</div>
     <div class="bars">${[...r.weekly].reverse().map(n => `<i style="height:${Math.round(100 * n / max)}%" title="${n}"></i>`).join("")}</div>
@@ -207,7 +208,7 @@ document.addEventListener("pointerover", e => {
   const n = e.target.closest(".node[data-k]"); if (!n) { tip.style.display = "none"; return; }
   const f = find(n.dataset.k); if (!f) return;
   const [p, r] = f;
-  tip.innerHTML = `<b>${esc(r.name)}</b><br>${esc(p.name)} · ${esc(r.status)} · ${esc(KNAME[KIND[r.kind] || 0])}${r.live ? "<br>Running now" : ""}`;
+  tip.innerHTML = `<b>${esc(r.name)}</b><br>${esc(p.name)} · ${esc(r.status)} · ${esc(KNAME[kindOf(r)])}${r.live ? "<br>Running now" : ""}`;
   const b = n.getBoundingClientRect();
   tip.style.display = "block";
   tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, b.left) + "px";

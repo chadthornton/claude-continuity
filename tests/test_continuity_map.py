@@ -32,7 +32,7 @@ def session(sess, dirname, rel, when):
 BOARD = '''features:
   alpha:
     status: building
-    kind: maintenance
+    kind: Maintenance
     next_steps:
       - { step: "One", done: false }
   beta:
@@ -42,6 +42,7 @@ BOARD = '''features:
     kind: scaling
   delta:
     status: weird
+    owner: d-fix
 workflows:
   weekly:
     trigger: "Weekly"
@@ -74,6 +75,8 @@ session(sess, E + '--claude-worktrees-alphabet', 's4.jsonl', NOW - 9 * DAY)    #
 session(sess, E + '--claude-worktrees-beta', 's5.jsonl', NOW - 30 * WEEK)      # outside the window
 session(sess, enc(loner), 's6.jsonl', NOW - 15 * DAY)                          # loner, week 2
 session(sess, enc(os.path.join(root, 'app-old')), 's7.jsonl', NOW - DAY)       # app-old, not app
+session(sess, E + '--claude-worktrees-d-fix', 's9.jsonl', NOW - 2 * DAY)        # delta, by owner
+session(sess, E + '-tools-probe', 's10.jsonl', NOW - 2 * DAY)                  # a subfolder of app
 session(sess, enc('/elsewhere/proj'), 's8.jsonl', NOW - DAY)                   # outside the root: ignored
 
 # wt:status --all: gamma has a running worktree; loner a running one too.
@@ -81,6 +84,8 @@ wt = os.path.join(base, 'wt')
 write(wt, '#!/bin/bash\nprintf "repo\\tpath\\tname\\tverdict\\tstate\\tuncommitted\\tunpushed\\tbranch\\tlock_pid\\tactivity\\n"\n'
           f'printf "{app}\\t{app}/.claude/worktrees/gamma-1\\tgamma-1\\trunning\\trunning\\t0\\t0\\tb\\t\\tworking\\n"\n'
           f'printf "{app}\\t{app}/.claude/worktrees/stray\\tstray\\thas-work\\tended\\t1\\t0\\tb\\t\\tidle\\n"\n'
+          f'printf "{app}\\t{app}/.claude/worktrees/d-fix\\td-fix\\trunning\\trunning\\t0\\t0\\tb\\t\\tworking\\n"\n'
+          f'printf "{os.path.join(root, "app-old")}\\t{root}/app-old/.claude/worktrees/gone\\tgone\\torphan\\trunning\\t0\\t0\\tb\\t\\tworking\\n"\n'
           f'printf "{loner}\\t{loner}/.claude/worktrees/x\\tx\\trunning\\trunning\\t0\\t0\\tb\\t\\tworking\\n"\n')
 os.chmod(wt, 0o755)
 
@@ -99,11 +104,13 @@ expect('M1 four weekly bins, newest first, dated by their first day',
 expect('M2 projects: boards, and board-less ones only with activity', sorted(P) == ['app', 'app-old', 'loner.v2'], sorted(P))
 a = P.get('app', {'rows': [], 'weekly': {}, 'loose': {}})
 expect('M3 board commits binned; code-only commits and old ones left out', a['weekly'].get('board') == [1, 0, 0, 1], a['weekly'])
-expect('M4 every session file in the project counts by week', a['weekly'].get('sessions') == [2, 2, 0, 0], a['weekly'])
+expect('M4 every session file in the project counts by week', a['weekly'].get('sessions') == [4, 2, 0, 0], a['weekly'])
 R = {x['name']: x for x in a['rows']}
 expect('M5 feature rows only', sorted(R) == ['alpha', 'beta', 'delta', 'gamma'], sorted(R))
 expect('M6 status folded to a state', [R.get(n, {}).get('state') for n in ['alpha', 'beta', 'gamma', 'delta']] == ['active', 'planned', 'done', 'other'], R)
-expect('M7 kind passed through; absent is null', (R['alpha']['kind'], R['gamma']['kind'], R['beta']['kind']) == ('maintenance', 'scaling', None), R)
+expect('M7 kind lower-cased; absent is null', (R['alpha']['kind'], R['gamma']['kind'], R['beta']['kind']) == ('maintenance', 'scaling', None), R)
+expect('M16 a worktree the row owns counts for it, not as loose', R['delta']['weekly'] == [1, 0, 0, 0] and 'd-fix' not in a['loose'].get('worktrees', []), (R['delta'], a['loose']))
+expect('M17 an orphaned worktree does not make a project live', P.get('app-old', {}).get('live') is False, P.get('app-old'))
 expect('M8 a <row>-N worktree session counts for the row', R['alpha']['weekly'] == [1, 1, 0, 0], R['alpha'])
 expect('M9 a subagent written in the last 15 min makes the row live', R['alpha']['live'] is True and R['beta']['live'] is False, R)
 expect('M10 a running worktree named for the row makes it live, and is listed',

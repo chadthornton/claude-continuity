@@ -16,9 +16,10 @@
 # audit sees only its own repo's lines. History per project: commits touching
 # .continuity/, and Claude Code session files (~/.claude/projects/<dir>/*.jsonl,
 # subagents included) by modification time. A session dir belongs to the
-# project whose encoded path is its longest prefix; a worktree dir
-# (<project>--claude-worktrees-<name>) counts toward the row the name guesses:
-# the row itself or <row>-N, the audit's rule. A project with no board but with
+# project whose encoded path is its longest prefix (whole, or followed by "-");
+# a worktree dir (<project>--claude-worktrees-<name>) counts toward the row the
+# audit matched it to (owner or name), else the row its name guesses: the row
+# itself or <row>-N. A project with no board but with
 # sessions or worktrees in the window is listed with board: false.
 #
 # Output: { generated, now, weeks: [start dates, newest first], live_minutes,
