@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `lib/continuity-map`: one JSON snapshot of every board under ~/Projects (rows, folded state, kind, what runs now, weekly board and session activity) for the coverage map page; reads boards only through the audit.
 - Optional `kind: feature | maintenance | scaling` on a row, beside the existing `milestone`; the audit reports it and the coverage map colors rows by it.
 
 ### Fixed

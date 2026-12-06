@@ -1,0 +1,99 @@
+#!/bin/bash
+# continuity-map — one JSON snapshot of every board under a projects folder, for
+# the coverage map page: projects, their areas and rows (status folded, kind),
+# what runs now, and where work happened week by week. Reads only; no model call.
+#
+#   continuity-map [--root DIR] [--weeks N] [--out FILE]
+#     --root   folder holding the projects (default ~/Projects)
+#     --weeks  history length in 7-day bins, newest first (default 12)
+#     --out    write the JSON here instead of stdout
+#
+# Boards are read through continuity-audit (the only board reader), one per
+# project, in parallel, with PR lookups off. wt:status --all runs once and each
+# audit sees only its own repo's lines. History per project: commits touching
+# .continuity/, and Claude Code session files (~/.claude/projects/<dir>/*.jsonl,
+# subagents included) by modification time. A session dir belongs to the
+# project whose encoded path is its longest prefix; a worktree dir
+# (<project>--claude-worktrees-<name>) counts toward the row the name guesses:
+# the row itself or <row>-N, the audit's rule. A project with no board but with
+# sessions or worktrees in the window is listed with board: false.
+#
+# Output: { generated, now, weeks: [start dates, newest first], live_minutes,
+#   projects: [{ name, path, board, review_url, live, areas: [{name, what}],
+#     weekly: {board: [n], sessions: [n]}, last_activity,
+#     rows: [{ name, section, status, state, kind, area, size, open, done,
+#              next, owner, live, sessions: [{name, state, activity}],
+#              weekly: [n], last_activity }],
+#     loose: {weekly: [n], worktrees: [names]} }] }
+# state: active | planned | parked | done | other. A row is live when a running
+# worktree matches it or a session file under its worktree changed in the last
+# live_minutes (15).
+#
+# Tests: CONTINUITY_MAP_WT names the wt:status --all --tsv command,
+# CONTINUITY_MAP_SESSIONS the session folder, CONTINUITY_MAP_NOW the clock.
+# Exit codes: 0 ok · 3 not usable here (no jq, no root)
+set -u
+LIB="$(cd "$(dirname "$0")" && pwd)"
+command -v jq >/dev/null 2>&1 || { echo "SKIP: continuity-map needs jq" >&2; exit 3; }
+
+ROOT="$HOME/Projects"; WEEKS=12; OUT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root) ROOT="$2"; shift 2 ;;
+    --weeks) WEEKS="$2"; shift 2 ;;
+    --out) OUT="$2"; shift 2 ;;
+    *) echo "usage: continuity-map [--root DIR] [--weeks N] [--out FILE]" >&2; exit 2 ;;
+  esac
+done
+[ -d "$ROOT" ] || { echo "SKIP: no folder $ROOT" >&2; exit 3; }
+ROOT=$(cd "$ROOT" && pwd -P)
+SESS="${CONTINUITY_MAP_SESSIONS:-$HOME/.claude/projects}"
+NOW="${CONTINUITY_MAP_NOW:-$(date +%s)}"
+SINCE=$((NOW - WEEKS * 604800))
+
+tmp=$(mktemp -d) || exit 3
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/audit" "$tmp/hist"
+
+# Worktrees, once for every repo.
+if [ -n "${CONTINUITY_MAP_WT:-}" ]; then
+  "$CONTINUITY_MAP_WT" > "$tmp/wt.tsv" 2>/dev/null || : > "$tmp/wt.tsv"
+elif [ -f "$HOME/.config/cc/worktree.zsh" ] && command -v zsh >/dev/null 2>&1; then
+  zsh -c 'source "$HOME/.config/cc/worktree.zsh" && wt:status --all --tsv' > "$tmp/wt.tsv" 2>/dev/null || : > "$tmp/wt.tsv"
+else : > "$tmp/wt.tsv"
+fi
+head -1 "$tmp/wt.tsv" | grep -q '^repo	path	name	' || : > "$tmp/wt.tsv"
+cat > "$tmp/wtshim" <<EOF
+#!/bin/bash
+awk -F'\t' -v r="\$(pwd -P)" 'NR == 1 || \$1 == r' "$tmp/wt.tsv"
+EOF
+chmod +x "$tmp/wtshim"
+
+# Projects: every folder under the root; boards are those with a feature-status.yml.
+for d in "$ROOT"/*/; do
+  d=${d%/}; [ -d "$d" ] || continue
+  printf '%s\t%s\n' "$d" "$( [ -f "$d/.continuity/feature-status.yml" ] && echo 1 || echo 0)"
+done > "$tmp/projects"
+
+# Audits in parallel; a board the audit can't read is listed without rows.
+audit_one() {
+  local d=$1 n; n=$(basename "$d")
+  (cd "$d" && CONTINUITY_AUDIT_GH=/nonexistent/gh CONTINUITY_AUDIT_WT="$TMP/wtshim" "$LIB/continuity-audit" > "$TMP/audit/$n.json" 2>/dev/null) \
+    || rm -f "$TMP/audit/$n.json"
+  git -C "$d" log --since="@$SINCE" --format=%ct -- .continuity > "$TMP/hist/$n" 2>/dev/null || : > "$TMP/hist/$n"
+}
+export -f audit_one; export TMP="$tmp" LIB SINCE
+awk -F'\t' '$2 == 1 { print $1 }' "$tmp/projects" | tr '\n' '\0' | xargs -0 -n 1 -P 8 bash -c 'audit_one "$1"' _
+
+# Session files changed in the window: mtime, then the path under the session folder.
+if [ -d "$SESS" ]; then
+  (cd "$SESS" && find . -name '*.jsonl' -newermt "$(date -r "$SINCE" +%Y-%m-%dT%H:%M:%S)" -exec stat -f '%m	%N' {} + 2>/dev/null) > "$tmp/sessions" || : > "$tmp/sessions"
+else : > "$tmp/sessions"; fi
+
+jq -n --argjson now "$NOW" --argjson weeks "$WEEKS" --arg root "$ROOT" \
+  --rawfile projects "$tmp/projects" --rawfile wt "$tmp/wt.tsv" --rawfile sessions "$tmp/sessions" \
+  --slurpfile audits <(for f in "$tmp"/audit/*.json; do [ -f "$f" ] && jq -c --arg n "$(basename "$f" .json)" '{($n): .}' "$f"; done | jq -s 'add // {}') \
+  --slurpfile hist <(for f in "$tmp"/hist/*; do [ -f "$f" ] && jq -R -s -c --arg n "$(basename "$f")" '{($n): [split("\n")[] | select(. != "") | tonumber]}' "$f"; done | jq -s 'add // {}') \
+  -f "$LIB/continuity-map.jq" > "$tmp/out.json" || { echo "continuity-map: assembly failed" >&2; exit 1; }
+
+if [ -n "$OUT" ]; then mv "$tmp/out.json" "$OUT"; else cat "$tmp/out.json"; fi
