@@ -319,6 +319,10 @@ CB_W_AWK='
 function ind(s) { match(s, /^ */); return RLENGTH }
 function keyof(s) { sub(/^ +/, "", s); sub(/:.*/, "", s); return s }
 function pad(n,   s) { s = ""; while (n-- > 0) s = s " "; return s }
+# Blank and comment lines after a row being edited wait in HELD until the next
+# content line says whether the row went on (print them) or ended (the new
+# field goes first, so it stays inside the row and above a comment heading the next row).
+function flush_held() { printf "%s", HELD; HELD = "" }
 function emit_file(prefix_header, prefix_body,   line, first) {
   first = 1
   while ((getline line < file) > 0) {
@@ -362,6 +366,7 @@ BEGIN { top = ""; done = 0; R = -1; inrow = 0; F = -1; skipping = 0; cont = 0; v
   # leaving a block: finish what was pending there
   if (op == "setting" && top == "settings" && !done) { print "  " key ": " value; done = 1 }
   if (op == "field" && inrow && !done) { if (value != "") print pad(F < 0 ? R + 2 : F) key ": " value; done = 1 }
+  flush_held()
   if (op == "addrow" && top == section && !done) { emit_file(pad(R < 0 ? 2 : R), pad(R < 0 ? 4 : R + 2)); done = 1 }
   inrow = 0; skipping = 0
   top = keyof($0); R = -1
@@ -381,14 +386,17 @@ BEGIN { top = ""; done = 0; R = -1; inrow = 0; F = -1; skipping = 0; cont = 0; v
 }
 skipping && op == "areas" && top == "areas" { next }
 op == "setting" && top == "settings" && !blank && ind($0) == 2 && keyof($0) == key && !done { print "  " key ": " value; done = 1; next }
+op == "field" && inrow && !done && blank && (top == "features" || top == "workflows") { HELD = HELD $0 "\n"; next }
 op == "field" && (top == "features" || top == "workflows") && !blank {
   if (cont && ind($0) > CF) next                     # the replaced field went on over several lines
   cont = 0
   if (R < 0) R = ind($0)
   if (ind($0) == R && $0 !~ /^ *-/) {
     if (inrow && !done) { if (value != "") print pad(F < 0 ? R + 2 : F) key ": " value; done = 1 }
+    flush_held()
     inrow = (keyof($0) == row && !done); F = -1; print; next
   }
+  flush_held()
   if (inrow) {
     if (F < 0) F = ind($0)
     if (ind($0) == F && $0 !~ /^ *-/ && keyof($0) == key) { if (value != "") print pad(F) key ": " value; done = 1; inrow = 0; cont = 1; CF = F; next }
@@ -400,6 +408,7 @@ END {
   if (failed) exit 2
   if (op == "setting" && !done) { if (top == "settings") print "  " key ": " value; else { print "settings:"; print "  " key ": " value } }
   if (op == "field" && inrow && !done && value != "") print pad(F < 0 ? R + 2 : F) key ": " value
+  flush_held()
   if (op == "areas" && !done) emit_file()
   if (op == "addrow" && !done) { if (top != section) print section ":"; emit_file(pad(R < 0 ? 2 : R), pad(R < 0 ? 4 : R + 2)) }
 }

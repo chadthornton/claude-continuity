@@ -27,6 +27,11 @@ features:
   #   status is true | false | unknown. A true claim says what showed it
   #   (evidence); a claim that can't be settled yet says what it waits on.
 
+  # kind (optional) says what sort of work a row is: feature (new capability),
+  # maintenance (keeping what exists working), scaling (more load, users or
+  # projects), or milestone (above). The coverage map colors rows by it.
+  #   kind: maintenance
+
   # Areas (optional) are lasting parts of the product; a feature can name one,
   # with a size (S | M | L | XL) and its aspiration. `inferred` lists the
   # fields Claude guessed; a confirmed field comes off it. Add at top level:

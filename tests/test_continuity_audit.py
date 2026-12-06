@@ -122,6 +122,7 @@ expect('A1 unreadable steps: no counts, not flagged finished',
        t.get('steps_readable') is False and t.get('open') is None and 'no_open_steps' not in t.get('flags', ['x']), t)
 b = row(doc, 'block-style') or {}
 expect('A1 multi-line steps counted; kind read', (b.get('open'), b.get('done'), b.get('kind')) == (1, 1, 'milestone'), b)
+expect('A1 a row without kind reports null', s.get('kind') is None, s)
 expect('A1 a row that names nothing it serves is not a finding',
        f.get('serves') is None and not any('serves' in x for r in doc['rows'] for x in r['flags']), doc['rows'])
 m = row(doc, 'misfiled') or {}

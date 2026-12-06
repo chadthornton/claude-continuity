@@ -18,7 +18,8 @@
 #   board             path, source (local, or origin/<default> when other
 #                     sessions landed continuity this checkout lacks — the
 #                     same rule as continuity-state), bytes, lines
-#   rows[]            name, section, status, kind, serves, open, done,
+#   rows[]            name, section, status, kind (feature | maintenance |
+#                     scaling | milestone, as written; null when absent), serves, open, done,
 #                     steps_readable, gated[{step, gate}], prs[],
 #                     claims[{text, status, evidence, waits_on}],
 #                     claims_readable, area, size, aspiration,
