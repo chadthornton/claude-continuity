@@ -19,6 +19,7 @@ Claude Code plugin for lightweight cross-session continuity. Maintains feature s
 - `lib/continuity-review-oneshot` — a routine review as one tool-free `claude -p` call with the brief as system prompt; checks the answer, one retry
 - `lib/continuity-review-apply` — writes a confirmed round onto the board (corrections, a full review's areas and sizes, last review date, starters); `--url-only` records the page URL; idempotent
 - `skills/continuity-review/reviewer.md` — the brief a reviewing Claude follows (routine and full modes) and the JSON it writes; reads the product document only through `settings.product_doc`
+- `lib/continuity-release` — `<version>` releases origin/main and puts it live; `--rollback <tag>` puts an earlier release back. Sessions load the plugin from the runtime clone `~/.claude/plugin-src/claude-continuity` (the `claude-continuity-local` marketplace points there), never from a dev checkout; this script is the only thing that moves it
 - `hooks/session-start.sh` — init hint; flags continuity commits stranded on local branches
 - `hooks/session-end.sh` — writes `.continuity/last-activity.txt` on session exit; clears the session's context-meter files
 - `hooks/worktree-remove.sh` — blocks worktree removal that would lose `.continuity/` edits
