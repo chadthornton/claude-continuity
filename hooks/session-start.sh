@@ -38,6 +38,6 @@ done
 
 if [ $count -gt 0 ]; then
   emit "CONTINUITY NOT LANDED: $count continuity commit(s) from the last 14 days are on local branches but not on $D_REF, so the /startup board does not include them:$lines
-Land them by running the wrap-up skill's continuity-save from that branch's checkout (it re-applies only .continuity/ onto $D_REF). Mention this to the user if they run /startup."
+Land them by running continuity-save (skills/wrap-up/, what /save runs) from that branch's checkout (it re-applies only .continuity/ onto $D_REF). Mention this to the user if they run /startup."
 fi
 exit 0

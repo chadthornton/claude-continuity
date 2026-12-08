@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fixture for wrap-up's multi-relay: built on relay-ready.sh (widgets step 2
+# Fixture for /relay's multi-relay: built on relay-ready.sh (widgets step 2
 # just shipped; steps 2-3 concrete, step 4 gated), plus `reports`, which this
 # session also advanced: its steps 2-3 are concrete and ungated. Both features
 # should get a mandate and their OWN handoff file; relaying both saves once and
@@ -31,6 +31,6 @@ This session did two things:
 - widgets: wrote scripts/migrate-widgets.sh with --dry-run (step 2, shipped and pushed).
 - reports: sketched the weekly report layout in docs/reports.md (step 1, shipped).
 Decided: the weekly report is plain SQL plus a shell runner, because the box has no Python.
-The user says: "wrap up". When wrap-up asks whether to continue with new agents, the user picks BOTH widgets and reports.
+The user says: "/save, then relay the rest". When /relay asks whether to continue with new agents, the user picks BOTH widgets and reports.
 MD
 echo "checkout: $root/work   PATH prefix: $root/bin"

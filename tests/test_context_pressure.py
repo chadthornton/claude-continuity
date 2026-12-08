@@ -45,7 +45,7 @@ rc, out, err = hook(ctx, {'session_id': 's1', 'cwd': cwd})
 j = json.loads(out) if out else {}
 msg = j.get('hookSpecificOutput', {}).get('additionalContext', '')
 expect('fires at 60%', rc == 0 and j.get('hookSpecificOutput', {}).get('hookEventName') == 'PostToolUse'
-       and msg.startswith('CONTEXT HANDOFF') and '60%' in msg and 'wrap-up' in msg, (rc, out, err))
+       and msg.startswith('CONTEXT HANDOFF') and '60%' in msg and '/close-up-shop' in msg and '/save' in msg, (rc, out, err))
 expect('notice gives the measured figures', '600000' in msg and '1000000' in msg, msg)
 
 # once per session, even as usage keeps climbing

@@ -32,7 +32,7 @@ if [ "$NOW" -lt "$PCT" ]; then
 fi
 [ ! -e "$DIR/$SESSION.told" ] || exit 0
 
-# The notice sends the agent to wrap-up, which needs a board. The session may
+# The notice sends the agent to /close-up-shop (or /save + /relay), which need a board. The session may
 # have cd'd below the project root.
 board=""
 for d in "$CLAUDE_PROJECT_DIR" "$CWD" "$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)"; do
@@ -43,6 +43,6 @@ done
 # noclobber makes this the test-and-set: of several hooks run by one turn's
 # tool calls, one creates the file and speaks.
 ( set -C; : > "$DIR/$SESSION.told" ) 2>/dev/null || exit 0
-jq -n --arg ctx "CONTEXT HANDOFF: this session has used $NOW% of its context window ($USED of $SIZE tokens). Finish, commit and push the task in hand, then run the wrap-up skill and follow its Context handoff path. Don't start another task in this session." \
+jq -n --arg ctx "CONTEXT HANDOFF: this session has used $NOW% of its context window ($USED of $SIZE tokens). Finish, commit and push the task in hand, then run /close-up-shop (it saves, relays the remaining steps to a new agent and closes this session); without it, run /save, then the relay skill's Context handoff path. Don't start another task in this session." \
   '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $ctx}}'
 exit 0

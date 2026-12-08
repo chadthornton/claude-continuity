@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fixture for the one-line board review offer in /startup and wrap-up.
+# Fixture for the one-line board review offer in /startup and /save.
 #   review-offer.sh <dir> due      9 features, never reviewed, last session 2 days
 #                                  ago, clean stop: startup's dashboard should end
 #                                  with "A board review is due (last one (none
@@ -8,7 +8,7 @@
 #                                  progress with a handoff from today: startup
 #                                  fast-resumes and must say nothing about reviews
 #   review-offer.sh <dir> wrapup   the session finished one step each on alpha, beta
-#                                  and gamma: wrap-up's summary should end with
+#                                  and gamma: /save's summary should end with
 #                                  "Several features changed. Say "review the board" ..."
 # Checkout at <dir>/work. Check: grep -c 'review the board' on the agent's final reply
 # (1 for due and wrapup, 0 for resume).

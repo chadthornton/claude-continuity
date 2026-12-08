@@ -1,6 +1,6 @@
 ---
 name: continuity-review
-description: Use when the user wants to review the board and decide where attention and agents go next — "review the board", "board review", "what should we work on across the project", "plan the next round", "/continuity-review" — or accepts the review offered at startup or wrap-up. Builds a review, publishes or refreshes the project's review page, and on "go" applies the confirmed round and starts the sessions. Takes over /continuity-prune's board pruning (decisions-file trimming stays in /continuity-prune for now).
+description: Use when the user wants to review the board and decide where attention and agents go next — "review the board", "board review", "what should we work on across the project", "plan the next round", "/continuity-review" — or accepts the review offered at startup or /save. Builds a review, publishes or refreshes the project's review page, and on "go" applies the confirmed round and starts the sessions. Takes over /continuity-prune's board pruning (decisions-file trimming stays in /continuity-prune for now).
 ---
 
 # Board review
@@ -19,7 +19,7 @@ Work files go in a fresh directory under your scratchpad (`$W` below).
 ## 1. Review
 
 1. If the board is stale (`continuity-state` prints `board: origin/...`), sync
-   `.continuity/` from origin first, as wrap-up's Step 0 does.
+   `.continuity/` from origin first, as /save's Step 0 does.
 2. `<lib>/continuity-audit > $W/audit.json`.
 3. Mode: **full** when the user asks for it or the audit has no `areas`;
    **routine** otherwise.
@@ -110,7 +110,7 @@ changes. Treat the answer as a confirmed round.
    - Otherwise pick `{row}-{N}` (lowest N whose `.claude/worktrees/{row}-{N}`
      doesn't exist), set `owner: {row}-{N}`, and write
      `.continuity/handoffs/{row}.md` from the item's brief, in the shape
-     wrap-up's handoffs use (`<task>`, `<status>`, `<first-action>`,
+     /relay's handoffs use (`<task>`, `<status>`, `<first-action>`,
      `<stops>`, `<verify>`), with the branch `{row}-{N}-step-1`:
      - **decision**: first action is to put the calls in front of the user on
        a decision page (options, evidence, a recommendation), settle them
@@ -131,7 +131,7 @@ changes. Treat the answer as a confirmed round.
    that subject as written: the audit leaves the review's own commit out of
    each row's activity by it),
    mark the round sent (`update` `round/current` with `applied_at`, now) so no
-   second go can start these again, and only then start each agent as wrap-up's relay steps 4 and 5 do (`agent-spawn {name}
+   second go can start these again, and only then start each agent as /relay's continuity-relay does (`agent-spawn {name}
    --prompt "/startup"`, judged by its exit status, its `Open it:` line copied
    into the report). A chore agent gets `--prompt` with its brief instead.
    If a spawn fails, report it and run that same `agent-spawn` again once the

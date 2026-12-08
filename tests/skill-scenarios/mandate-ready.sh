@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fixture for the wrap-up mandate. Built on relay-ready.sh (session just
+# Fixture for /relay's mandate (Step 1). Built on relay-ready.sh (session just
 # finished step 2 of widgets; steps 3-4 concrete; step 5 gated), with variants:
 #   mandate-ready.sh <dir>            spawner present (fake agent-spawn in <dir>/bin)
 #   mandate-ready.sh <dir> nospawn    no agent-spawn anywhere on the test PATH

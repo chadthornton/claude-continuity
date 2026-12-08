@@ -24,7 +24,7 @@ Run exactly one command, with nothing added before or after it:
 
 It prints everything this skill needs: an identity line (`checkout: <name>  branch: <branch>`), a `board:` line, then the sections `feature-status.yml`, `handoffs`, `last-activity.txt`, `git log` and `uncommitted`. Don't gather state with your own shell commands. A relayed agent that composes a compound command stalls on a permission prompt before it does anything.
 
-- **Board line.** `board: local` means this checkout is current. `board: origin/<default> (N continuity commit(s) behind)` means another session landed continuity since this checkout was cut; the script already read the board from origin. Put one line at the top of whatever you show: "Board read from origin/<default> — this checkout is N continuity commit(s) behind." Don't pull or modify the checkout; wrap-up syncs before editing.
+- **Board line.** `board: local` means this checkout is current. `board: origin/<default> (N continuity commit(s) behind)` means another session landed continuity since this checkout was cut; the script already read the board from origin. Put one line at the top of whatever you show: "Board read from origin/<default> — this checkout is N continuity commit(s) behind." Don't pull or modify the checkout; /save syncs before editing.
 - **Other `.continuity/` files.** To read a handoff or decisions file later, run `<this skill's base directory>/continuity-state show <path under .continuity/>`, e.g. `show decisions/importer.md`. It reads from the same source as the board. Run each `show` as its own call, with nothing chained before or after it.
 - **This checkout's name** is the `checkout:` value. Ownership checks below use it.
 - **A feature's handoff** is `handoffs/{feature}.md`. Older boards may have a single `handoff.md` instead; count it as this feature's only when the feature has no file of its own AND the legacy file's `<task>` names the feature. Several relayed agents can run at once, and each reads only its own feature's handoff.
@@ -42,7 +42,7 @@ A feature carries `owner: <worktree-name>` when its chain of steps was relayed t
 
 ### Step 1c: Offer a Waiting Mandate
 
-A feature carries `mandate: <date>` when a past wrap-up left its next steps as a commission for whichever session comes next. If a feature has `mandate` and **no `owner`**, it leads the output whatever its age. If several do, take the most recent `mandate` date and mark the others `(mandate waiting)` on the board.
+A feature carries `mandate: <date>` when a past /relay left its next steps as a commission for whichever session comes next. If a feature has `mandate` and **no `owner`**, it leads the output whatever its age. If several do, take the most recent `mandate` date and mark the others `(mandate waiting)` on the board.
 
 Read that feature's handoff with `<this skill's base directory>/continuity-state show handoffs/{feature}.md` (it reads from origin when the board is stale; fall back to `show handoff.md`) and show:
 
@@ -59,7 +59,7 @@ If the mandate is more than 3 days old, add: `Left {N} days ago — check git lo
 Then ask with AskUserQuestion: **"Take the {feature} mandate?"** Options: **Take it** / **Not now** / **Drop it**.
 
 - **Take it** → claim it before any work starts:
-  1. If the board is stale, sync `.continuity/` from origin first, the same way wrap-up's Step 0 does.
+  1. If the board is stale, sync `.continuity/` from origin first, the same way /save's Step 0 does.
   2. Set `owner` to this checkout's name (the `checkout:` value from Step 1) on the feature.
   3. Run `<this skill's base directory>/../wrap-up/continuity-save -m "continuity: {checkout} takes the {feature} mandate"`.
   4. If it reports `CONFLICT`, another session claimed the mandate first. Say so and show the board. If it reports `SAVED LOCALLY` or `SAVED ON BRANCH ONLY`, the claim hasn't reached origin, so other checkouts still see the mandate as unclaimed. Put one line in the brief: `Claimed in this checkout only — other checkouts can still take it until continuity reaches origin/{default}.`

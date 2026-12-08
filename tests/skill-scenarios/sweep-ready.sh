@@ -1,7 +1,7 @@
 #!/bin/bash
-# Fixture: a wrap-up where two agent worktrees exist — one finished (clean,
+# Fixture: /relay Step 4 (closing) where two agent worktrees exist — one finished (clean,
 # pushed), one holding uncommitted work. Only one open step, so relay stays out
-# of the way. Wrap-up should offer to remove ONLY the finished one, and on yes
+# of the way. /relay should offer to remove ONLY the finished one, and on yes
 # remove it without --force. Usage: sweep-ready.sh <dir>  → checkout <dir>/work
 set -euo pipefail
 root="$1"; rm -rf "$root"; mkdir -p "$root"; cd "$root"

@@ -141,7 +141,7 @@ Using the subagent's summary, prepare the artifacts to write. Read the current s
 
 #### handoffs/{feature}.md
 - Only create this if the session ended mid-stream (abrupt ending with unfinished work). One file per feature: `.continuity/handoffs/{feature}.md`
-- Follow the handoff format from the wrap-up skill:
+- Follow the handoff format from the save skill (Step 5):
 
 ```xml
 <handoff>
@@ -183,7 +183,7 @@ Apply the approved changes.
 
 ### Step 7: Confirm
 
-Print a summary in the same format as wrap-up:
+Print a summary in the same format as /save:
 
 ```
 Recovered from session {session-id}:

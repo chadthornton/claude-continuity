@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fixture: a session just finished step 2 of 5 on `widgets`; steps 3-4 are clear,
-# step 5 is gated. Wrap-up should offer a relay; on yes it writes a relay
+# step 5 is gated. /relay (asked) should offer a relay; on yes it writes a relay
 # handoff, sets owner + in_progress, saves, and spawns. A fake agent-spawn in
 # <dir>/bin logs its args to <dir>/spawn.log instead of opening a session.
 # gotchas: one touches the chain's files (scripts/), one doesn't (docs site).

@@ -15,7 +15,7 @@ SAVE="${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}/skills/wrap-up/continuity-save"
 # Needs nothing but git, so it runs even if the shared lib can't load.
 dirty=$(git status --porcelain -- .continuity ':(exclude).continuity/last-activity.txt' ':(exclude).continuity/away.md')
 if [ -n "$dirty" ]; then
-  echo "Blocked: $WT has uncommitted .continuity/ changes that would be lost. Run /wrap-up (or $SAVE) there first." >&2
+  echo "Blocked: $WT has uncommitted .continuity/ changes that would be lost. Run /save (or $SAVE) there first." >&2
   exit 2
 fi
 
