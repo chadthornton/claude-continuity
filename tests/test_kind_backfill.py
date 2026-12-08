@@ -130,7 +130,6 @@ other = os.path.join(base, 'other-clone')
 subprocess.run(['git', 'clone', '-q', bare, other], check=True, env=ENV)
 write(f'{other}/.continuity/feature-status.yml', BOARD.replace('next: "Card form"', 'next: "Card form, newer"'))
 git(other, 'add', '-A'); git(other, 'commit', '-qm', 'continuity: newer board'); git(other, 'push', '-q', 'origin', 'main')
-git(behind, 'fetch', '-q', 'origin')
 before = read(f'{behind}/.continuity/feature-status.yml')
 r, out = run('--apply')
 skipped = dict(l.split('\t') for l in read(f'{out}/skipped.tsv').splitlines())
@@ -141,6 +140,9 @@ expect('K6 a board behind origin is skipped and left alone',
 r7 = subprocess.run([BF, '--file', os.path.join(base, 'k7', '.continuity', 'feature-status.yml'), '--out', os.path.join(base, 'o7'), '--apply'], env=env, capture_output=True, text=True) if write(os.path.join(base, 'k7', '.continuity', 'feature-status.yml'), 'features:\n  a: 1\n  b:\n    status: x\n') is None else None
 k7 = read(os.path.join(base, 'k7', '.continuity', 'feature-status.yml'))
 expect('K7 inline-value row left alone; a normal row still gets its kind', k7.startswith('features:\n  a: 1\n  b:\n') and k7.count('kind:') == 1, k7)
+write(os.path.join(base, 'k8', '.continuity', 'feature-status.yml'), 'features:\n  a: 1\n')
+subprocess.run([BF, '--file', os.path.join(base, 'k8', '.continuity', 'feature-status.yml'), '--out', os.path.join(base, 'o8')], env=env, capture_output=True, text=True)
+expect('K8 a board whose only kindless rows are inline is not called done', 'every row has a kind' not in read(os.path.join(base, 'o8', 'skipped.tsv')) and 'name: value' in read(os.path.join(base, 'o8', 'skipped.tsv')), read(os.path.join(base, 'o8', 'skipped.tsv')))
 
 # K3. --file edits one board without the dirty/live checks.
 r2 = subprocess.run([BF, '--file', os.path.join(live, '.continuity/feature-status.yml'), '--out', os.path.join(base, 'o3')], env=env, capture_output=True, text=True)

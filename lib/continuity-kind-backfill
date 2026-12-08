@@ -66,12 +66,12 @@ facts_fixed() { cb_facts | BF_ROWS="$1" awk -F'\t' -v OFS='\t' 'BEGIN { n = spli
 only_kind_lines() { diff "$1" "$2" | awk '/^[<>]/ { if ($0 ~ /^> +(kind|inferred):/ || $0 ~ /^< +(inferred:|- )/) next; bad = 1 } END { exit bad }'; }
 
 one() {   # project-name board-path
-  local p=$1 b=$2 e="$OUT/boards/$1.yml" n=0 name text k why inf facts rows="" want="" got
+  local p=$1 b=$2 e="$OUT/boards/$1.yml" n=0 inl=0 name text k why inf facts rows="" want="" got
   cp "$b" "$e"
   facts=$(cb_facts < "$b")
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    cb_row "$name" < "$b" | head -1 | grep -qE ':[[:space:]]*[^[:space:]#]' && continue   # `name: value`: no field can go under it
+    if cb_row "$name" < "$b" | head -1 | grep -qE ':[[:space:]]*[^[:space:]#]'; then inl=$((inl + 1)); continue; fi   # `name: value`: no field can go under it
     text=$(cb_row_head "$name" < "$b")
     IFS=$'\t' read -r k why < <(printf '%s\n' "$text" | classify)
     inf=$(printf '%s\n' "$facts" | awk -F'\t' -v r="$name" '$1 == "rowx" && $2 == "features" && $3 == r { print $7 }')
@@ -80,7 +80,12 @@ one() {   # project-name board-path
     printf '%s\t%s\t%s\t%s\n' "$p" "$name" "$k" "$why" >> "$OUT/proposals.tsv"; n=$((n + 1)); rows="$rows$name"$'\n'
     want="$want$name"$'\t'"$k"$'\n'
   done < <(printf '%s\n' "$facts" | awk -F'\t' '$1 == "row" && $2 == "features" && $5 == "" { print $3 }')
-  if [ "$n" -eq 0 ]; then rm -f "$e"; printf '%s\tevery row has a kind\n' "$p" >> "$OUT/skipped.tsv"; return; fi
+  if [ "$n" -eq 0 ]; then
+    rm -f "$e"
+    if [ "$inl" -gt 0 ]; then printf '%s\t%s row(s) written as name: value, left without a kind\n' "$p" "$inl" >> "$OUT/skipped.tsv"
+    else printf '%s\tevery row has a kind\n' "$p" >> "$OUT/skipped.tsv"; fi
+    return
+  fi
   got=$(cb_facts < "$e" | BF_ROWS="$rows" awk -F'\t' 'BEGIN { n = split(ENVIRON["BF_ROWS"], a, "\n"); for (i = 1; i <= n; i++) T[a[i]] = 1 } $1 == "row" && $2 == "features" && ($3 in T) { print $3 "\t" $5 }')
   if [ "$(facts_fixed "$rows" < "$b")" != "$(facts_fixed "$rows" < "$e")" ] || ! only_kind_lines "$b" "$e" || [ "$got" != "$(printf '%s' "$want")" ]; then
     echo "CHANGED MORE THAN KIND: $p — not written" >&2; printf '%s\tthe edit changed more than kind; not written\n' "$p" >> "$OUT/skipped.tsv"; rm -f "$e"; bad=1; return
@@ -108,6 +113,9 @@ else
     d=$(cd "$(dirname "$b")/.." && pwd -P); p=$(basename "$d")
     if [ -n "$(git -C "$d" status --porcelain -- .continuity 2>/dev/null)" ]; then printf '%s\tuncommitted .continuity edits\n' "$p" >> "$OUT/skipped.tsv"; continue; fi
     dref=$(cd "$d" && cc_default_ref 2>/dev/null)
+    if [ -n "$dref" ] && ! git -C "$d" fetch -q origin "${dref#origin/}" 2>/dev/null; then
+      printf '%s\tcould not fetch %s, so can not tell whether the board is current\n' "$p" "$dref" >> "$OUT/skipped.tsv"; continue
+    fi
     if [ -n "$dref" ] && [ "$(cd "$d" && cc_behind "$dref" 2>/dev/null || echo 0)" -gt 0 ]; then
       printf '%s\tboard is behind origin (%s has newer board saves); backfill where it is current\n' "$p" "$dref" >> "$OUT/skipped.tsv"; continue
     fi

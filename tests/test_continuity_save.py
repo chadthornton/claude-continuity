@@ -360,5 +360,47 @@ rc, out = save(wt)
 expect('24 no kindless rows: no note', rc == 0 and 'kind' not in out, out)
 shutil.rmtree(root)
 
+# 25. A board behind origin (a peer landed a board save this checkout hasn't fetched) gets no
+#     kinds: its stale rows would conflict with the peer's when the save lands.
+root, remote, clone, wt = setup()
+write(f'{clone}/.continuity/feature-status.yml', KBOARD); git(clone, 'add', '-A'); git(clone, 'commit', '-qm', 'continuity: kb'); git(clone, 'push', '-q', 'origin', 'master')
+git(wt, 'merge', '-q', 'origin/master')
+peer = os.path.join(root, 'peer'); git(root, 'clone', '-q', remote, peer)
+write(f'{peer}/.continuity/feature-status.yml', KBOARD.replace('Fix the session bug', 'Fix the login bug'))
+git(peer, 'commit', '-qam', 'continuity: peer edit'); git(peer, 'push', '-q', 'origin', 'master')
+write(f'{wt}/.continuity/decisions/d.md', '# d\n')
+rc, out = save(wt)
+expect('25 behind origin: no kinds added, save not a conflict',
+       rc == 0 and 'inferred' not in open(f'{wt}/.continuity/feature-status.yml').read() and 'inferred kind' not in out, out)
+shutil.rmtree(root)
+
+# 26. A commit that fails after the kind step leaves no kind lines behind and claims none.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+hook = os.path.join(git(clone, 'rev-parse', '--git-common-dir') if os.path.isabs(git(clone, 'rev-parse', '--git-common-dir')) else os.path.join(clone, git(clone, 'rev-parse', '--git-common-dir')), 'hooks', 'pre-commit')
+write(hook, '#!/bin/bash\nexit 1\n'); os.chmod(hook, 0o755)
+rc, out = save(wt)
+expect('26 commit failed: board back to what the session wrote, no kind note',
+       rc != 0 and open(f'{wt}/.continuity/feature-status.yml').read() == KBOARD and 'inferred kind' not in out, out)
+shutil.rmtree(root)
+
+# 27. A refusal names its reason.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+bad = os.path.join(root, 'refuse')
+write(bad, '#!/bin/bash\necho "CHANGED MORE THAN KIND: x" >&2\nexit 1\n'); os.chmod(bad, 0o755)
+r = subprocess.run([SAVE, '-m', 'continuity: t'], cwd=wt, env=dict(ENV, CONTINUITY_SAVE_KIND_BACKFILL=bad), capture_output=True, text=True)
+expect('27 refusal note carries the reason', 'CHANGED MORE THAN KIND' in r.stdout, r.stdout + r.stderr)
+shutil.rmtree(root)
+
+# 28. Called by a relative path from a subfolder, the kind step still runs.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+os.makedirs(f'{wt}/sub')
+rel = os.path.relpath(os.path.realpath(SAVE), os.path.realpath(f'{wt}/sub'))
+r = subprocess.run([rel, '-m', 'continuity: t'], cwd=os.path.realpath(f'{wt}/sub'), env=ENV, capture_output=True, text=True)
+expect('28 relative path from a subfolder: kinds added', 'inferred kind' in r.stdout, r.stdout + r.stderr)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)

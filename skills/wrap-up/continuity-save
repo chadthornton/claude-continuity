@@ -48,7 +48,8 @@ while getopts "m:" opt; do
   esac
 done
 
-. "$(cd "$(dirname "$0")/../.." && pwd)/lib/continuity-commits.sh" || { echo "FAILED: lib/continuity-commits.sh missing"; exit 3; }
+PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"   # before any cd: $0 may be relative
+. "$PLUGIN_ROOT/lib/continuity-commits.sh" || { echo "FAILED: lib/continuity-commits.sh missing"; exit 3; }
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "SKIP: not a git repository"; exit 3; }
 cd "$(git rev-parse --show-toplevel)" || exit 3
@@ -62,29 +63,46 @@ BRANCH=$(git symbolic-ref --short -q HEAD || echo "(detached)")
 
 # 0. Kinds, best-effort: rows with no `kind` get an inferred one (lib/continuity-kind-backfill,
 #    which edits only kind:/inferred: lines or nothing), so boards fill in as their own session
-#    saves. Never under --resolve (that lands a hand-merged board as-is). A failure or refusal
-#    restores the board and the save goes ahead; the note prints after the status line, since
-#    callers report the first line. CONTINUITY_SAVE_NO_KIND=1 skips it (the backfill's own sweep).
-KIND_NOTE=""
-KB="${CONTINUITY_SAVE_KIND_BACKFILL:-$(cd "$(dirname "$0")/../.." && pwd)/lib/continuity-kind-backfill}"
-if [ $RESOLVE -eq 0 ] && [ -z "${CONTINUITY_SAVE_NO_KIND:-}" ] && [ -f .continuity/feature-status.yml ] && [ -x "$KB" ]; then
-  kdir=$(mktemp -d) && cp .continuity/feature-status.yml "$kdir/board.before"
-  if CONTINUITY_BACKFILL_SAVE=true "$KB" --file .continuity/feature-status.yml --out "$kdir/out" --apply >/dev/null 2>&1; then
+#    saves. Never under --resolve (that lands a hand-merged board as-is), and never on a board
+#    behind origin/<default> (fetched now): its stale rows would conflict with a peer's newer
+#    save when this one lands. A failure or refusal restores the board and the save goes ahead;
+#    so does a failed commit. The note prints after the status line, since callers report the
+#    first line. CONTINUITY_SAVE_NO_KIND=1 skips it (the backfill's own sweep).
+KIND_NOTE=""; KIND_BEFORE=""
+KB="${CONTINUITY_SAVE_KIND_BACKFILL:-$PLUGIN_ROOT/lib/continuity-kind-backfill}"
+kind_step() {
+  local kdir kn why dref
+  [ $RESOLVE -eq 0 ] && [ -z "${CONTINUITY_SAVE_NO_KIND:-}" ] && [ -f .continuity/feature-status.yml ] && [ -x "$KB" ] || return 0
+  if git remote | grep -qx origin && dref=$(cc_default_ref 2>/dev/null) && [ -n "$dref" ]; then
+    git fetch -q origin "${dref#origin/}" 2>/dev/null
+    [ "$(cc_behind "$dref" 2>/dev/null || echo 0)" -gt 0 ] && return 0
+  fi
+  kdir=$(mktemp -d 2>/dev/null) && [ -d "$kdir" ] || return 0
+  cp .continuity/feature-status.yml "$kdir/board.before" || { rm -rf "$kdir"; return 0; }
+  if CONTINUITY_BACKFILL_SAVE=true "$KB" --file .continuity/feature-status.yml --out "$kdir/out" --apply >/dev/null 2>"$kdir/err"; then
     kn=$(( $(wc -l < "$kdir/out/proposals.tsv" 2>/dev/null || echo 1) - 1 ))
-    [ "$kn" -gt 0 ] && KIND_NOTE="NOTE: gave $kn row(s) an inferred kind (feature/maintenance/scaling; marked inferred: [kind])"
+    if [ "$kn" -gt 0 ]; then
+      KIND_NOTE="NOTE: gave $kn row(s) an inferred kind (feature/maintenance/scaling; marked inferred: [kind])"
+      KIND_BEFORE=$(mktemp 2>/dev/null) && cp "$kdir/board.before" "$KIND_BEFORE"
+    fi
   else
     cp "$kdir/board.before" .continuity/feature-status.yml
-    KIND_NOTE="NOTE: kinds not added (continuity-kind-backfill failed or refused); the save went ahead without them"
+    why=$(grep -v '^$' "$kdir/err" 2>/dev/null | head -1)
+    KIND_NOTE="NOTE: kinds not added (${why:-continuity-kind-backfill failed}); the save went ahead without them"
   fi
   rm -rf "$kdir"
-fi
-trap '[ -n "$KIND_NOTE" ] && echo "$KIND_NOTE"' EXIT
+}
+kind_step
+trap '[ -n "$KIND_NOTE" ] && echo "$KIND_NOTE"; [ -n "$KIND_BEFORE" ] && rm -f "$KIND_BEFORE"' EXIT
 
 # 1. Commit only .continuity/ — `git commit -- <paths>` leaves anything else
 #    the user has staged exactly as it was.
 git add -A -- .continuity "$CC_EXCL" "$CC_AWAYX"
 if ! git diff --cached --quiet -- .continuity "$CC_EXCL" "$CC_AWAYX"; then
-  git commit -q -m "$MSG" -- .continuity "$CC_EXCL" "$CC_AWAYX" || { echo "FAILED: git commit"; exit 3; }
+  git commit -q -m "$MSG" -- .continuity "$CC_EXCL" "$CC_AWAYX" || {
+    # take the kind lines back out: a failed save must not leave its own edits behind
+    if [ -n "$KIND_BEFORE" ] && [ -f "$KIND_BEFORE" ]; then cp "$KIND_BEFORE" .continuity/feature-status.yml; git reset -q -- .continuity/feature-status.yml 2>/dev/null; KIND_NOTE=""; fi
+    echo "FAILED: git commit"; exit 3; }
 fi
 
 # 2. Where should it live?
