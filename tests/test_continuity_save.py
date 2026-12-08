@@ -319,5 +319,88 @@ r = sh(wt, SAVE, '-m', 'continuity: order', '--land', check=False); out = (r.std
 expect('20 -m then --land lands', r.returncode == 0 and remote_file(clone, '.continuity/decisions/o.md') == '# o', out)
 shutil.rmtree(root)
 
+# 21-24. Kinds on save: rows without a kind get an inferred one, best-effort.
+KBOARD = 'settings:\n  push_to_default_branch: true\nfeatures:\n  login:\n    status: building\n    next: "Fix the session bug"\n  rolled:\n    kind: feature\n    status: planned\n'
+
+# 21. A save gives a kindless row its kind in the same commit; the note comes after the status line.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+rc, out = save(wt)
+board = remote_file(clone, '.continuity/feature-status.yml')
+lines = out.splitlines()
+expect('21 saved, kind landed with the save', rc == 0 and '    kind: maintenance\n    inferred: [kind]' in board + '\n' and board.count('kind:') == 2, out + '\n' + board)
+expect('21 first line is the status line; the kind note after it',
+       lines and lines[0].startswith('SAVED') and any('inferred kind' in l for l in lines[1:]), out)
+expect('21 nothing left uncommitted', git(wt, 'status', '--porcelain', '--', '.continuity') == '', git(wt, 'status', '--porcelain'))
+shutil.rmtree(root)
+
+# 22. --resolve adds no kinds (it lands the hand-merged board as-is).
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+r = sh(wt, SAVE, '--resolve', check=False); out = (r.stdout + r.stderr).strip()
+expect('22 --resolve: no kind written', r.returncode == 0 and 'inferred' not in remote_file(clone, '.continuity/feature-status.yml') and 'inferred kind' not in out, out)
+shutil.rmtree(root)
+
+# 23. A backfill that fails (here: scribbles on the board, then exits 1) never fails the save
+#     and never leaves its edit behind.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+bad = os.path.join(root, 'bad-backfill')
+write(bad, '#!/bin/bash\necho garbage >> .continuity/feature-status.yml\nexit 1\n'); os.chmod(bad, 0o755)
+r = subprocess.run([SAVE, '-m', 'continuity: t'], cwd=wt, env=dict(ENV, CONTINUITY_SAVE_KIND_BACKFILL=bad), capture_output=True, text=True)
+out = (r.stdout + r.stderr).strip()
+expect('23 save succeeds, board as written, note says kinds were not added',
+       r.returncode == 0 and out.startswith('SAVED') and remote_file(clone, '.continuity/feature-status.yml') + '\n' == KBOARD and 'kinds not added' in out, out)
+shutil.rmtree(root)
+
+# 24. A board with nothing to add prints no note.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD.replace('    status: building\n', '    kind: feature\n    status: building\n'))
+rc, out = save(wt)
+expect('24 no kindless rows: no note', rc == 0 and 'kind' not in out, out)
+shutil.rmtree(root)
+
+# 25. A board behind origin (a peer landed a board save this checkout hasn't fetched) gets no
+#     kinds: its stale rows would conflict with the peer's when the save lands.
+root, remote, clone, wt = setup()
+write(f'{clone}/.continuity/feature-status.yml', KBOARD); git(clone, 'add', '-A'); git(clone, 'commit', '-qm', 'continuity: kb'); git(clone, 'push', '-q', 'origin', 'master')
+git(wt, 'merge', '-q', 'origin/master')
+peer = os.path.join(root, 'peer'); git(root, 'clone', '-q', remote, peer)
+write(f'{peer}/.continuity/feature-status.yml', KBOARD.replace('Fix the session bug', 'Fix the login bug'))
+git(peer, 'commit', '-qam', 'continuity: peer edit'); git(peer, 'push', '-q', 'origin', 'master')
+write(f'{wt}/.continuity/decisions/d.md', '# d\n')
+rc, out = save(wt)
+expect('25 behind origin: no kinds added, save not a conflict',
+       rc == 0 and 'inferred' not in open(f'{wt}/.continuity/feature-status.yml').read() and 'inferred kind' not in out, out)
+shutil.rmtree(root)
+
+# 26. A commit that fails after the kind step leaves no kind lines behind and claims none.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+hook = os.path.join(git(clone, 'rev-parse', '--git-common-dir') if os.path.isabs(git(clone, 'rev-parse', '--git-common-dir')) else os.path.join(clone, git(clone, 'rev-parse', '--git-common-dir')), 'hooks', 'pre-commit')
+write(hook, '#!/bin/bash\nexit 1\n'); os.chmod(hook, 0o755)
+rc, out = save(wt)
+expect('26 commit failed: board back to what the session wrote, no kind note',
+       rc != 0 and open(f'{wt}/.continuity/feature-status.yml').read() == KBOARD and 'inferred kind' not in out, out)
+shutil.rmtree(root)
+
+# 27. A refusal names its reason.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+bad = os.path.join(root, 'refuse')
+write(bad, '#!/bin/bash\necho "CHANGED MORE THAN KIND: x" >&2\nexit 1\n'); os.chmod(bad, 0o755)
+r = subprocess.run([SAVE, '-m', 'continuity: t'], cwd=wt, env=dict(ENV, CONTINUITY_SAVE_KIND_BACKFILL=bad), capture_output=True, text=True)
+expect('27 refusal note carries the reason', 'CHANGED MORE THAN KIND' in r.stdout, r.stdout + r.stderr)
+shutil.rmtree(root)
+
+# 28. Called by a relative path from a subfolder, the kind step still runs.
+root, remote, clone, wt = setup()
+write(f'{wt}/.continuity/feature-status.yml', KBOARD)
+os.makedirs(f'{wt}/sub')
+rel = os.path.relpath(os.path.realpath(SAVE), os.path.realpath(f'{wt}/sub'))
+r = subprocess.run([rel, '-m', 'continuity: t'], cwd=os.path.realpath(f'{wt}/sub'), env=ENV, capture_output=True, text=True)
+expect('28 relative path from a subfolder: kinds added', 'inferred kind' in r.stdout, r.stdout + r.stderr)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)

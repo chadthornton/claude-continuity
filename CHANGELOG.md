@@ -5,6 +5,7 @@
 ### Added
 - `lib/continuity-release <version>` / `--rollback <tag>`: the one way to release. Refuses unless the checkout is clean at origin/main, every `tests/test_*.py` exits 0 and the three version strings agree; then bumps, tags, pushes, moves the runtime clone sessions load from (`~/.claude/plugin-src/claude-continuity`) to the tag, refreshes the plugin and checks the runtime and the cache both hold it. Why: sessions ran the dev checkout directly, so any merge or edit there went live unreleased.
 - `tests/test_versions.py`: plugin.json, marketplace.json and the newest CHANGELOG release must name the same version.
+- `continuity-save` gives rows without a `kind` an inferred one before committing (best-effort, never under `--resolve`, note after the status line), so every board fills in as its own session saves instead of waiting for an outside sweep that skips busy boards.
 - `/save`: the one "save the board" command, usable any time — wrap-up's save steps (newest board, status, decisions, retrospect, handoff, continuity-save) plus `/save quick` (checkpoint's zero-question subagent). Saving no longer implies the session ended.
 - `/relay` + `skills/relay/continuity-relay`: mandates, relays and the worktree sweep moved out of wrap-up into the closing path (`/close-up-shop` runs `/save` then `/relay`). The script lands the board, then spawns, and takes back the owner of any agent that didn't start.
 - `continuity-save --land`: land this save on origin/<default> even when the project hasn't opted in, without changing the setting.
@@ -17,6 +18,7 @@
 - `/wrap-up` and `/checkpoint` are now aliases for `/save` and `/save quick`. The context-pressure notice sends the agent to `/close-up-shop` (or `/save` then `/relay`'s Context handoff path).
 
 ### Fixed
+- `continuity-kind-backfill`'s sweep skipped no board that was behind origin's, so it re-wrote stale checkouts (compound, 2026-12-08); it now skips them by the audit's rule. Rows written as `name: value` get no field under them.
 - A relay in a project without `push_to_default_branch` saved the new agent's owner and handoff on the feature branch only; the agent, cut from origin/<default>, started cold (agent-tools, 2026-12-08). The relay now lands the board before spawning and spawns nothing if it can't.
 - `cb_set_field` put a new field after the blank line and comment that end a row, so it read as part of the next row's comment block; it now lands on the row's last line. Found before the `kind` backfill wrote it onto ~40 boards.
 
