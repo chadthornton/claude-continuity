@@ -60,6 +60,26 @@ fi
 
 BRANCH=$(git symbolic-ref --short -q HEAD || echo "(detached)")
 
+# 0. Kinds, best-effort: rows with no `kind` get an inferred one (lib/continuity-kind-backfill,
+#    which edits only kind:/inferred: lines or nothing), so boards fill in as their own session
+#    saves. Never under --resolve (that lands a hand-merged board as-is). A failure or refusal
+#    restores the board and the save goes ahead; the note prints after the status line, since
+#    callers report the first line. CONTINUITY_SAVE_NO_KIND=1 skips it (the backfill's own sweep).
+KIND_NOTE=""
+KB="${CONTINUITY_SAVE_KIND_BACKFILL:-$(cd "$(dirname "$0")/../.." && pwd)/lib/continuity-kind-backfill}"
+if [ $RESOLVE -eq 0 ] && [ -z "${CONTINUITY_SAVE_NO_KIND:-}" ] && [ -f .continuity/feature-status.yml ] && [ -x "$KB" ]; then
+  kdir=$(mktemp -d) && cp .continuity/feature-status.yml "$kdir/board.before"
+  if CONTINUITY_BACKFILL_SAVE=true "$KB" --file .continuity/feature-status.yml --out "$kdir/out" --apply >/dev/null 2>&1; then
+    kn=$(( $(wc -l < "$kdir/out/proposals.tsv" 2>/dev/null || echo 1) - 1 ))
+    [ "$kn" -gt 0 ] && KIND_NOTE="NOTE: gave $kn row(s) an inferred kind (feature/maintenance/scaling; marked inferred: [kind])"
+  else
+    cp "$kdir/board.before" .continuity/feature-status.yml
+    KIND_NOTE="NOTE: kinds not added (continuity-kind-backfill failed or refused); the save went ahead without them"
+  fi
+  rm -rf "$kdir"
+fi
+trap '[ -n "$KIND_NOTE" ] && echo "$KIND_NOTE"' EXIT
+
 # 1. Commit only .continuity/ — `git commit -- <paths>` leaves anything else
 #    the user has staged exactly as it was.
 git add -A -- .continuity "$CC_EXCL" "$CC_AWAYX"

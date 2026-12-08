@@ -137,6 +137,11 @@ skipped = dict(l.split('\t') for l in read(f'{out}/skipped.tsv').splitlines())
 expect('K6 a board behind origin is skipped and left alone',
        skipped.get('behind', '').startswith('board is behind origin') and read(f'{behind}/.continuity/feature-status.yml') == before, skipped)
 
+# K7. A row written with an inline value (`name: 1`) gets no field under it: that would not be YAML.
+r7 = subprocess.run([BF, '--file', os.path.join(base, 'k7', '.continuity', 'feature-status.yml'), '--out', os.path.join(base, 'o7'), '--apply'], env=env, capture_output=True, text=True) if write(os.path.join(base, 'k7', '.continuity', 'feature-status.yml'), 'features:\n  a: 1\n  b:\n    status: x\n') is None else None
+k7 = read(os.path.join(base, 'k7', '.continuity', 'feature-status.yml'))
+expect('K7 inline-value row left alone; a normal row still gets its kind', k7.startswith('features:\n  a: 1\n  b:\n') and k7.count('kind:') == 1, k7)
+
 # K3. --file edits one board without the dirty/live checks.
 r2 = subprocess.run([BF, '--file', os.path.join(live, '.continuity/feature-status.yml'), '--out', os.path.join(base, 'o3')], env=env, capture_output=True, text=True)
 expect('K3 --file proposes for a live board', r2.returncode == 0 and len(read(os.path.join(base, 'o3', 'proposals.tsv')).splitlines()) == 4, r2.stdout + r2.stderr)
