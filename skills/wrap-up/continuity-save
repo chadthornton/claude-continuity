@@ -10,6 +10,11 @@
 #
 #   continuity-save [-m "message"]
 #   continuity-save --resolve [-m "message"]
+#   continuity-save --land [--resolve] [-m "message"]
+#
+# --land lands this save on origin/<default> even when the project hasn't opted
+# in, without changing the setting. A relay uses it: the agent it spawns starts
+# from origin/<default>, so a board left on this branch is invisible to it.
 #
 # --resolve is the way out of a CONFLICT: after you have hand-merged (start from
 # `git restore --source=origin/<default> -- .continuity`, re-apply this
@@ -26,11 +31,18 @@
 set -u
 MSG="continuity: wrap-up"
 RESOLVE=0
-if [ "${1:-}" = "--resolve" ]; then RESOLVE=1; shift; fi
+LAND=0
+while :; do
+  case "${1:-}" in
+    --resolve) RESOLVE=1; shift ;;
+    --land) LAND=1; shift ;;
+    *) break ;;
+  esac
+done
 while getopts "m:" opt; do
   case $opt in
     m) MSG="$OPTARG" ;;
-    *) echo "usage: continuity-save [-m message]" >&2; exit 3 ;;
+    *) echo "usage: continuity-save [--land] [--resolve] [-m message]" >&2; exit 3 ;;
   esac
 done
 
@@ -62,7 +74,7 @@ D_REF=$(cc_default_ref) \
   || { echo "SAVED LOCALLY on $BRANCH: can't tell origin's default branch (run: git remote set-head origin -a)"; exit 1; }
 D=${D_REF#origin/}
 
-if ! grep -Eq '^[[:space:]]*push_to_default_branch:[[:space:]]*true' .continuity/feature-status.yml; then
+if [ $LAND -eq 0 ] && ! grep -Eq '^[[:space:]]*push_to_default_branch:[[:space:]]*true' .continuity/feature-status.yml; then
   if git merge-base --is-ancestor HEAD "$D_REF" 2>/dev/null; then
     echo "SAVED: $(git rev-parse --short HEAD) on $BRANCH (already on $D_REF)"
   else
