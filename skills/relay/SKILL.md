@@ -54,7 +54,7 @@ Writing the mandate:
 </handoff>
 ```
 
-   Keep the branch exactly `{feature}-step-{first}` after `switch -c`: continuity-relay renames it to the new agent's own branch.
+   Keep the branch exactly `{feature}-step-{first}` after `switch -c`: continuity-relay renames it to `{name}-step-{first}`, so two agents never cut the same branch. Don't save the mandate separately when agents will start: continuity-relay lands it with their owners in one commit.
 
 3. **Hand over the branch with the board** (closing and context handoff). If this session's branch holds commits that aren't on `origin/{default}` and the chain builds on them, push the branch, and make the first action `git fetch -q origin && git switch {branch}` instead of cutting a new branch. Relay with `--detach` (Step 3) so the new worktree can take the branch.
 

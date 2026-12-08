@@ -125,7 +125,7 @@ Examples of good retrospect items:
 
 ### Step 5: Write Handoff Block (if mid-stream)
 
-Only if `in_progress` is set — the user is stopping mid-task and needs the next Claude to pick up exactly where they left off.
+Only if `in_progress` is set — the user is stopping mid-task and needs the next Claude to pick up exactly where they left off. A save between steps of a session that carries on is a clean stop: no handoff.
 
 Write a `<handoff>` block following this format:
 
