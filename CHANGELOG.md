@@ -3,12 +3,19 @@
 ## [Unreleased]
 
 ### Added
+- `/save`: the one "save the board" command, usable any time — wrap-up's save steps (newest board, status, decisions, retrospect, handoff, continuity-save) plus `/save quick` (checkpoint's zero-question subagent). Saving no longer implies the session ended.
+- `/relay` + `skills/relay/continuity-relay`: mandates, relays and the worktree sweep moved out of wrap-up into the closing path (`/close-up-shop` runs `/save` then `/relay`). The script lands the board, then spawns, and takes back the owner of any agent that didn't start.
+- `continuity-save --land`: land this save on origin/<default> even when the project hasn't opted in, without changing the setting.
 - `lib/continuity-kind-backfill`: proposes `kind` (marked inferred) for every row without one across ~/Projects; dry run by default, `--apply` writes and saves each board; skips boards with uncommitted edits or a running session, and refuses any edit that changes more than kind.
 - Coverage map page (`lib/continuity-map.html`): one row per project with its initiatives as named tickets by area, coloured by kind, ringed when running, faded when quiet in the scrubbed week; `continuity-map --publish-dir` stages it with its data for a private artifact.
 - `lib/continuity-map`: one JSON snapshot of every board under ~/Projects (rows, folded state, kind, what runs now, weekly board and session activity) for the coverage map page; reads boards only through the audit.
 - Optional `kind: feature | maintenance | scaling` on a row, beside the existing `milestone`; the audit reports it and the coverage map colors rows by it.
 
+### Changed
+- `/wrap-up` and `/checkpoint` are now aliases for `/save` and `/save quick`. The context-pressure notice sends the agent to `/close-up-shop` (or `/save` then `/relay`'s Context handoff path).
+
 ### Fixed
+- A relay in a project without `push_to_default_branch` saved the new agent's owner and handoff on the feature branch only; the agent, cut from origin/<default>, started cold (agent-tools, 2026-12-08). The relay now lands the board before spawning and spawns nothing if it can't.
 - `cb_set_field` put a new field after the blank line and comment that end a row, so it read as part of the next row's comment block; it now lands on the row's last line. Found before the `kind` backfill wrote it onto ~40 boards.
 
 ## [0.17.5] - 2026-12-08
