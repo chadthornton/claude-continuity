@@ -85,7 +85,7 @@ meter(ctx, 's7', 700_000, 1_000_000)
 rc, out, err = hook(ctx, {'session_id': '../' + os.path.basename(ctx) + '/s7', 'cwd': cwd})
 expect('silent on a session id with a path in it', rc == 0 and out == '', (rc, out, err))
 
-# the notice sends the agent to wrap-up, so a project without a board gets none
+# the notice sends the agent to /save and /relay, so a project without a board gets none
 meter(ctx, 's8', 700_000, 1_000_000)
 rc, out, err = hook(ctx, {'session_id': 's8', 'cwd': project(continuity=False)})
 expect('silent without .continuity', rc == 0 and out == '', (rc, out, err))

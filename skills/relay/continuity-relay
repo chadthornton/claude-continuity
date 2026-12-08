@@ -46,7 +46,11 @@ ME=$(basename "$TOP")
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 
 # --- check every feature before touching anything
+seen=" "
 for f in "$@"; do
+  case "$f" in *[!A-Za-z0-9_-]*|"") echo "REFUSED: '$f' isn't a row name this can relay (letters, digits, - and _ only)"; exit 3 ;; esac
+  case "$seen" in *" $f "*) echo "REFUSED: '$f' given twice"; exit 3 ;; esac
+  seen="$seen$f "
   row=$(cb_row "$f" < "$B") || { echo "REFUSED: no row '$f' on the board"; exit 3; }
   printf '%s\n' "$row" | grep -Eq '^[[:space:]]+mandate:' || { echo "REFUSED: '$f' has no mandate"; exit 3; }
   owner=$(cb_facts < "$B" | awk -F'\t' -v f="$f" '$1 == "rowx" && $3 == f { print $8 }')
@@ -78,16 +82,21 @@ take_back() {   # <index>
 FEAT=("$@")
 i=0
 for f in "${FEAT[@]}"; do
-  set_owner "$f" "${NAMES[$i]}" || { echo "FAILED: could not set owner on '$f'"; exit 3; }
+  if ! set_owner "$f" "${NAMES[$i]}"; then
+    j=0; while [ $j -lt $i ]; do take_back "$j"; j=$((j + 1)); done
+    echo "FAILED: could not set owner on '$f'; nothing relayed"; exit 3
+  fi
   rename_branch "$f" "$f" "${NAMES[$i]}"
   i=$((i + 1))
 done
 
 # --- 1. land the board
-out=$("$SAVE" --land -m "continuity: relay $* to ${NAMES[*]}" 2>&1)
-first=$(printf '%s\n' "$out" | head -1)
-case "$first" in
-  "SAVED:"*|"SAVED LOCALLY:"*"(no origin remote)") ;;
+# Judged by exit status and a SAVED: line anywhere: NOTE lines can come first.
+out=$("$SAVE" --land -m "continuity: relay $* to ${NAMES[*]}" 2>&1); src=$?
+landed=0
+[ $src -eq 0 ] && printf '%s\n' "$out" | grep -Eq '^SAVED:|^SAVED LOCALLY: .*\(no origin remote\)' && landed=1
+case $landed in
+  1) ;;
   *)
     for i in "${!FEAT[@]}"; do take_back "$i"; done
     "$SAVE" -m "continuity: relay of $* not started — board didn't land" >/dev/null 2>&1
@@ -97,6 +106,7 @@ case "$first" in
 esac
 
 # --- 2. let go of the branch
+BRANCH=$(git symbolic-ref -q --short HEAD)
 [ $DETACH -eq 1 ] && git switch -q --detach
 
 # --- 3. spawn
@@ -116,6 +126,13 @@ for i in "${!FEAT[@]}"; do
 done
 
 if [ $failed -gt 0 ]; then
+  # Take back on the branch, not a detached HEAD: the branch's synced board
+  # holds the owners, and its PR would bring them back. Only possible when no
+  # started agent took the branch.
+  if [ $DETACH -eq 1 ] && [ -n "$BRANCH" ] && ! git symbolic-ref -q HEAD >/dev/null; then
+    git switch -q "$BRANCH" 2>/dev/null \
+      || echo "  NOTE: $BRANCH is checked out by a new agent; the take-back is saved from a detached HEAD"
+  fi
   sv=$("$SAVE" --land -m "continuity: relay didn't start for $failed feature(s); mandates kept" 2>&1 | head -1)
   echo "  board: $sv"
 fi

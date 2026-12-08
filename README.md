@@ -37,8 +37,8 @@ There's no shortage of context-management approaches: CLAUDE.md, AGENTS.md, memo
 | Command | When | What it does |
 |---------|------|-------------|
 | `/startup` | Beginning of session | Reads continuity state, hands the new Claude a focused brief |
-| `/wrap-up` | End of session | Captures decisions, flags blind spots, writes handoff if mid-task |
-| `/checkpoint` | Whenever | Saves progress mid-session without interrupting work |
+| `/save` | Any time | Captures decisions, flags blind spots, writes a handoff if mid-task, commits the board. `/save quick` asks nothing. `/wrap-up` and `/checkpoint` are aliases |
+| `/relay` | Ending a session | Leaves the remaining steps as a mandate, starts new agents on them, offers to clear finished worktrees. `/close-up-shop` (agent-tools) runs `/save`, then this, then closes the session |
 | `/away` | Leaving mid-task | Sends this session's task to a Claude Code cloud session so it keeps going with the lid closed |
 | `/back` | Returning | Stops the cloud session at a clean point and fast-forwards its commits into this worktree |
 | `/continuity-review` | When choosing where effort goes next | Reviews the board on a page grouped by area: what moved, what's live, what could start. You add sessions to a round within capacity limits, confirm, and say "go" |
@@ -53,18 +53,18 @@ There's no shortage of context-management approaches: CLAUDE.md, AGENTS.md, memo
 - **Next session** — clean stop recently. Dashboard with a recommendation.
 - **Cold return** — it's been a while. "Since you've been away" orientation first.
 
-### Wrap-up
+### Save
 
 1. Updates feature status and next steps
 2. Captures new decisions (with rationale) and open questions
 3. Runs the retrospect — "what might the next Claude miss?", graded 1–10
 4. Writes a handoff block if you're stopping mid-task
 
-`/checkpoint` is the zero-question version: it infers the active feature, captures what's changed, saves it with `continuity-save` (landing it on the default branch when `push_to_default_branch` is set).
+Saving never ends anything: the session carries on. `/save quick` (or `/checkpoint`) is the zero-question version: it infers the active feature, captures what's changed, saves it with `continuity-save` (landing it on the default branch when `push_to_default_branch` is set).
 
 ### Handing off before context runs out
 
-An agent can't see how much of its context window it has used. A hook tells it, at 60% of the window, to finish its task and run wrap-up; wrap-up then relays the remaining steps to a new agent without asking. Set `CONTINUITY_HANDOFF_PCT` to move the threshold.
+An agent can't see how much of its context window it has used. A hook tells it, at 60% of the window, to finish its task and run `/close-up-shop` (or `/save` then `/relay`), which relays the remaining steps to a new agent without asking — landing the board on the default branch first, so the new agent finds its handoff. Set `CONTINUITY_HANDOFF_PCT` to move the threshold.
 
 Claude Code gives context figures to status line commands but not to hooks, so the notice needs your status line to write them. On each run, write this to `~/.claude/state/continuity-context/<session_id>.json`:
 

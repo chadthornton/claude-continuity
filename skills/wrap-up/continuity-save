@@ -32,13 +32,15 @@ set -u
 MSG="continuity: wrap-up"
 RESOLVE=0
 LAND=0
-while :; do
-  case "${1:-}" in
-    --resolve) RESOLVE=1; shift ;;
-    --land) LAND=1; shift ;;
-    *) break ;;
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --resolve) RESOLVE=1 ;;
+    --land) LAND=1 ;;
+    *) ARGS+=("$a") ;;
   esac
 done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
 while getopts "m:" opt; do
   case $opt in
     m) MSG="$OPTARG" ;;

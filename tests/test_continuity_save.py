@@ -312,5 +312,12 @@ r = sh(wt, SAVE, '--resolve', '--land', check=False); out = (r.stdout + r.stderr
 expect('19 resolve+land landed', r.returncode == 0 and remote_file(clone, '.continuity/decisions/q.md') == '# q', out)
 shutil.rmtree(root)
 
+# 20. Flags after -m work too.
+root, remote, clone, wt = setup(push=False)
+write(f'{wt}/.continuity/decisions/o.md', '# o\n')
+r = sh(wt, SAVE, '-m', 'continuity: order', '--land', check=False); out = (r.stdout + r.stderr).strip()
+expect('20 -m then --land lands', r.returncode == 0 and remote_file(clone, '.continuity/decisions/o.md') == '# o', out)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)

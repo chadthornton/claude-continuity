@@ -188,5 +188,33 @@ rc, out = relay(wt, env, 'widgets')
 expect('8 opted in: board on origin at spawn', rc == 0 and 'board-ok handoff-ok' in spawn_log(root), out + spawn_log(root))
 shutil.rmtree(root)
 
+# 9. A branch commit that mixes code with .continuity/ makes continuity-save print a NOTE
+#    first; the board still lands, so the relay must still spawn.
+root, env, g, remote, clone, wt = setup()
+open(f'{wt}/app.js', 'w').write('v3\n'); os.makedirs(f'{wt}/.continuity/decisions', exist_ok=True)
+open(f'{wt}/.continuity/decisions/m.md', 'w').write('# m\n'); g(wt, 'add', '-A', 'app.js', '.continuity/decisions/m.md'); g(wt, 'commit', '-qm', 'mixed')
+rc, out = relay(wt, env, 'widgets')
+expect('9 mixed commit: still relayed', rc == 0 and 'board-ok' in spawn_log(root), out + spawn_log(root))
+shutil.rmtree(root)
+
+# 10. --detach and a failed spawn: back on the branch, and the branch's board has no ghost owner.
+root, env, g, remote, clone, wt = setup()
+open(os.path.join(root, 'spawn-fail'), 'w').write('widgets-1\n')
+rc, out = relay(wt, env, '--detach', 'widgets')
+expect('10 back on the branch', g(wt, 'symbolic-ref', '-q', '--short', 'HEAD') == 'feature', out)
+expect('10 branch board has no owner', 'owner: widgets-1' not in g(wt, 'show', 'feature:.continuity/feature-status.yml'), out)
+expect('10 origin board has no owner', 'owner: widgets-1' not in origin_file(g, clone, '.continuity/feature-status.yml'), out)
+shutil.rmtree(root)
+
+# 11. The same feature twice, or a name sed can't take literally: refused, nothing touched.
+root, env, g, remote, clone, wt = setup()
+before = open(f'{wt}/.continuity/feature-status.yml').read()
+rc, out = relay(wt, env, 'widgets', 'widgets')
+expect('11 duplicate refused', rc == 3 and spawn_log(root) == '', out)
+rc, out = relay(wt, env, 'wid.gets')
+expect('11 odd name refused', rc == 3, out)
+expect('11 board untouched', open(f'{wt}/.continuity/feature-status.yml').read() == before, out)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)
