@@ -30,7 +30,7 @@ Claude Code plugin for lightweight cross-session continuity. Maintains feature s
 - `skills/relay/SKILL.md` — `/relay`: mandate, relay to new agents, worktree sweep; the closing half (`/close-up-shop` runs `/save` then this)
 - `skills/relay/continuity-relay` — names, owners, `continuity-save --land`, then `agent-spawn <name> --prompt "/startup"`; takes back owners that didn't start
 - `skills/wrap-up/SKILL.md` — alias for `/save`; the folder keeps `continuity-save` and `worktree-sweep`, which every caller uses by this path
-- `skills/wrap-up/continuity-save` — commits only `.continuity/`; opt-in (or `--land`) lands it on origin/<default> without shipping code
+- `skills/wrap-up/continuity-save` — commits only `.continuity/`; opt-in (or `--land`) lands it on origin/<default> without shipping code; first gives kindless rows an inferred `kind` via continuity-kind-backfill (best-effort, not under --resolve)
 - `skills/away/` — `/away`: hand this session's task to a cloud session (`away launch|park|land` script)
 - `skills/back/SKILL.md` — `/back`: park the cloud session, fast-forward its commits, brief
 - `commands/continuity-init.md` — scaffold `.continuity/` in a new project
