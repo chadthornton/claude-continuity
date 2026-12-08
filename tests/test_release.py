@@ -7,7 +7,7 @@ CONTINUITY_PLUGIN_CACHE (Claude Code's versioned copies) and CONTINUITY_CLAUDE
 (the `claude` binary; a stub here that records calls and, like Claude Code,
 copies the runtime into cache/<version> on `plugin update`).
 """
-import json, os, shutil, subprocess, tempfile
+import atexit, json, os, shutil, subprocess, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE = os.path.join(ROOT, 'lib', 'continuity-release')
@@ -30,13 +30,16 @@ CHANGELOG = """# Changelog
 """
 
 STUB = r"""#!/bin/bash
-# stand-in for `claude`: log the call; `plugin update` copies the runtime into cache/<its version>
+# stand-in for `claude`: log the call; `plugin update` copies the runtime into
+# cache/<its version> (over any leftovers, as Claude Code does) and records it.
 echo "$*" >> "$STUB_LOG"
 if [ "$1 $2" = "plugin update" ]; then
-  v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$CONTINUITY_RUNTIME/.claude-plugin/plugin.json" | head -1)
   [ -n "$STUB_FAIL_UPDATE" ] && exit 1
-  rm -rf "$CONTINUITY_PLUGIN_CACHE/$v"; mkdir -p "$CONTINUITY_PLUGIN_CACHE"
+  [ -n "$STUB_NO_DOWNGRADE" ] && exit 0
+  v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$CONTINUITY_RUNTIME/.claude-plugin/plugin.json" | head -1)
+  mkdir -p "$CONTINUITY_PLUGIN_CACHE/$v"
   rsync -a --exclude .git "$CONTINUITY_RUNTIME/" "$CONTINUITY_PLUGIN_CACHE/$v/"
+  python3 -c 'import json,sys; json.dump({"version": 2, "plugins": {"claude-continuity@claude-continuity-local": [{"version": sys.argv[1], "installPath": sys.argv[2]}]}}, open(sys.argv[3], "w"))' "$v" "$CONTINUITY_PLUGIN_CACHE/$v" "$CONTINUITY_INSTALLED"
 fi
 exit 0
 """
@@ -74,6 +77,7 @@ def set_version(repo, v, mk=None):
 def setup():
     """A released 0.1.0 (tagged, live in the runtime and cache) plus one unreleased fix on main."""
     root = os.path.realpath(tempfile.mkdtemp(prefix='rel-'))
+    atexit.register(shutil.rmtree, root, True)
     remote = f'{root}/remote.git'
     git(root, 'init', '-q', '--bare', '-b', 'main', remote)
     dev = f'{root}/dev'
@@ -91,15 +95,18 @@ def setup():
     git(root, 'clone', '-q', remote, runtime); git(runtime, 'checkout', '-q', '--detach', 'v0.1.0')
     cache = f'{root}/cache'
     shutil.copytree(runtime, f'{cache}/0.1.0', ignore=shutil.ignore_patterns('.git'))
+    write(f'{cache}/0.1.0/.orphaned_at', '1')   # leftovers an old cache folder really holds
+    json.dump({'version': 2, 'plugins': {'claude-continuity@claude-continuity-local': [
+        {'version': '0.1.0', 'installPath': f'{cache}/0.1.0'}]}}, open(f'{root}/installed.json', 'w'))
     stub = f'{root}/claude'
     write(stub, STUB); os.chmod(stub, 0o755)
     return dict(root=root, remote=remote, dev=dev, runtime=runtime, cache=cache, stub=stub,
-                log=f'{root}/claude.log')
+                log=f'{root}/claude.log', installed=f'{root}/installed.json')
 
 
 def run(fx, *args, cwd=None, **extra):
     env = dict(BASE_ENV, CONTINUITY_RUNTIME=fx['runtime'], CONTINUITY_PLUGIN_CACHE=fx['cache'],
-               CONTINUITY_CLAUDE=fx['stub'], STUB_LOG=fx['log'])
+               CONTINUITY_CLAUDE=fx['stub'], CONTINUITY_INSTALLED=fx['installed'], STUB_LOG=fx['log'])
     env.update(extra)
     r = sh(cwd or fx['dev'], RELEASE, *args, env=env, check=False)
     return r.returncode, r.stdout + r.stderr
@@ -175,6 +182,28 @@ fx = setup()
 code, out = run(fx, 'banana')
 untouched('not a version', fx, code, out)
 
+fx = setup()
+code, out = run(fx, '0.2.08')
+untouched('a version part with a leading zero', fx, code, out)
+
+fx = setup()
+write(f"{fx['runtime']}/skills/x/SKILL.md", 'runtime edit before a release')
+code, out = run(fx, '0.2.0')
+untouched('runtime clone has local edits', fx, code, out)
+expect('runtime clone has local edits: says so, before releasing', 'local edits' in out and 'RELEASED' not in out, out)
+
+fx = setup()
+code, out = run(fx, '0.2.0', CONTINUITY_CLAUDE='')
+untouched('no claude binary', fx, code, out)
+
+fx = setup()
+write(f"{fx['dev']}/CHANGELOG.md", CHANGELOG.replace('## [Unreleased]', '## [Unreleased] '))
+git(fx['dev'], 'commit', '-q', '-am', 'trailing space'); git(fx['dev'], 'push', '-q', 'origin', 'main')
+code, out = run(fx, '0.2.0')
+untouched('[Unreleased] heading the bump cannot find', fx, code, out)
+expect('[Unreleased] heading the bump cannot find: versions left as they were',
+       json.load(open(f"{fx['dev']}/.claude-plugin/plugin.json"))['version'] == '0.1.0', out)
+
 # ── a release ───────────────────────────────────────────────────────────────
 fx = setup()
 code, out = run(fx, '0.2.0')
@@ -213,12 +242,19 @@ open(fx['log'], 'w').close()
 code, out = run(fx, '--rollback', 'v0.1.0', cwd=fx['root'])
 expect('rollback: exits 0', code == 0, out)
 expect('rollback: runtime clone back at v0.1.0', runtime_at(fx) == 'v0.1.0', runtime_at(fx))
-expect('rollback: cache 0.1.0 matches it', open(f"{fx['cache']}/0.1.0/skills/x/SKILL.md").read() == 'v1\n', out)
+expect('rollback: Claude Code records 0.1.0', json.load(open(fx['installed']))['plugins']['claude-continuity@claude-continuity-local'][0]['version'] == '0.1.0', out)
+expect('rollback: cache 0.1.0 matches it (its leftovers ignored)', open(f"{fx['cache']}/0.1.0/skills/x/SKILL.md").read() == 'v1\n', out)
 expect('rollback: refreshed the plugin', 'plugin update claude-continuity@claude-continuity-local' in open(fx['log']).read(), out)
 expect('rollback: no new tag or commit', remote_tags(fx).split() == ['v0.1.0', 'v0.2.0'], remote_tags(fx))
 
 code, out = run(fx, '--rollback', 'v9.9.9', cwd=fx['root'])
+expect('rollback to a missing tag: says so', 'no tag' in out, out)
 expect('rollback to a missing tag: refused, runtime untouched', code != 0 and runtime_at(fx) == 'v0.1.0', out)
+
+fx = setup()
+run(fx, '0.2.0')
+code, out = run(fx, '--rollback', 'v0.1.0', cwd=fx['root'], STUB_NO_DOWNGRADE='1')
+expect("plugin update won't downgrade: not VERIFIED, says what's recorded", code != 0 and 'VERIFIED' not in out and '0.2.0' in out, out)
 
 fx = setup()
 write(f"{fx['runtime']}/skills/x/SKILL.md", 'hand edit in the runtime\n')
