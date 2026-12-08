@@ -4,12 +4,16 @@
 
 ### Added
 - `lib/continuity-kind-backfill`: proposes `kind` (marked inferred) for every row without one across ~/Projects; dry run by default, `--apply` writes and saves each board; skips boards with uncommitted edits or a running session, and refuses any edit that changes more than kind.
-- Coverage map page (`lib/continuity-map.html`): projects as cards of row nodes by area, coloured by kind, ringed when running, faded when quiet in the scrubbed week; `continuity-map --publish-dir` stages it with its data for a private artifact.
+- Coverage map page (`lib/continuity-map.html`): one row per project with its initiatives as named tickets by area, coloured by kind, ringed when running, faded when quiet in the scrubbed week; `continuity-map --publish-dir` stages it with its data for a private artifact.
 - `lib/continuity-map`: one JSON snapshot of every board under ~/Projects (rows, folded state, kind, what runs now, weekly board and session activity) for the coverage map page; reads boards only through the audit.
 - Optional `kind: feature | maintenance | scaling` on a row, beside the existing `milestone`; the audit reports it and the coverage map colors rows by it.
 
 ### Fixed
 - `cb_set_field` put a new field after the blank line and comment that end a row, so it read as part of the next row's comment block; it now lands on the row's last line. Found before the `kind` backfill wrote it onto ~40 boards.
+
+## [0.17.5] - 2026-12-08
+
+### Fixed
 - worktree-sweep --remove clears a folder Muxy 2 holds through `agent-spawn done` (terminals, sidebar entry and branch go with it; if done refuses, the folder is kept) and hands a folder that is already gone to `agent-spawn sweep --forget` (its entries go unless an agent is open there); if Muxy doesn't answer, the folder is kept — git removal alone orphaned Muxy's entry (2026-11-23). Needs agent-tools' `muxy-project` exit 4 and `sweep --forget` for gone folders.
 
 ## [0.17.4] - 2026-10-19
