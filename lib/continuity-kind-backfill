@@ -12,7 +12,9 @@
 #
 # Sweep mode skips a board another writer may be on: uncommitted .continuity/
 # edits, a running worktree (wt:status --all, read now), or a session file in
-# the main checkout's ~/.claude/projects dir changed in the last 15 minutes.
+# the main checkout's ~/.claude/projects dir changed in the last 15 minutes, or a
+# board behind origin/<default>'s (the audit's rule: other checkouts landed board
+# saves this one lacks; writing the stale copy would fight the newer board).
 # Without a working wt:status, --apply refuses to run. --file edits that one
 # board with none of these checks: for the board this session owns.
 #
@@ -30,6 +32,7 @@
 set -u
 LIB="$(cd "$(dirname "$0")" && pwd)"
 . "$LIB/continuity-board.sh"
+. "$LIB/continuity-commits.sh"
 ROOT="$HOME/Projects"; OUT=""; APPLY=0; FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -103,6 +106,10 @@ else
     [ -f "$b" ] || continue
     d=$(cd "$(dirname "$b")/.." && pwd -P); p=$(basename "$d")
     if [ -n "$(git -C "$d" status --porcelain -- .continuity 2>/dev/null)" ]; then printf '%s\tuncommitted .continuity edits\n' "$p" >> "$OUT/skipped.tsv"; continue; fi
+    dref=$(cd "$d" && cc_default_ref 2>/dev/null)
+    if [ -n "$dref" ] && [ "$(cd "$d" && cc_behind "$dref" 2>/dev/null || echo 0)" -gt 0 ]; then
+      printf '%s\tboard is behind origin (%s has newer board saves); backfill where it is current\n' "$p" "$dref" >> "$OUT/skipped.tsv"; continue
+    fi
     enc=$(printf '%s' "$d" | sed 's/[^A-Za-z0-9-]/-/g')
     if printf '%s\n' "$wt" | awk -F'\t' -v r="$d" '$1 == r && $5 == "running" { f = 1 } END { exit !f }' \
        || [ -n "$(find "$SESS/$enc" -maxdepth 3 -name '*.jsonl' -mmin -15 2>/dev/null | head -1)" ]; then
