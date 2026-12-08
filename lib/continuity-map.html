@@ -9,10 +9,10 @@
 <style>
 /* VOICE work: an ops wall someone glances at between sessions
    IDEA a transit network map: projects are lines, rows are stations, live ones lit
-   PICTURE every project as a card of station nodes grouped by area, kind as colour, live ringed, quiet faded
+   PICTURE one full-width row per project: name and 12-week activity on the left, its initiatives as named tickets grouped by area on the right; kind as colour, live ringed, quiet faded
    COLOUR black and white, one mint field for the headline figures; kinds blue, orange, aqua
    TYPE Space Grotesk 700 + Inter
-   LAYOUT mint band with finding, figures and week scrubber; card grid below; details panel docks right on wide screens, under on phones */
+   LAYOUT mint band with finding, figures and week scrubber; project rows below; details panel docks right on wide screens, under on phones */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#111,#efefef);--mute:light-dark(#6b6b6b,#9c9c9c);--line:light-dark(#e3e3e3,#2a2a2a);--card:light-dark(#fff,#151515);--mint:light-dark(#b8f5d0,#123826);--mintink:light-dark(#0a2a1a,#b8f5d0);--k1:light-dark(#257de0,#338ced);--k2:light-dark(#f47230,#e76624);--k3:light-dark(#00b894,#00a888);--k4:light-dark(#111,#efefef);--live:light-dark(#e4002b,#ff4d6a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -37,22 +37,30 @@ h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:bala
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 @media(min-width:1000px){.wrap{grid-template-columns:minmax(0,1fr) 340px}.side{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;border-left:1px solid var(--line)}}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:16px max(4vw,16px)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;transition:opacity .2s}
-.card.quiet{opacity:.45}
-.card h2{font-size:17px;margin:0;display:flex;gap:8px;align-items:baseline;justify-content:space-between}
-.card h2 small{font:12px Inter,sans-serif;color:var(--mute);white-space:nowrap}
-.spark{display:flex;align-items:flex-end;gap:2px;height:22px;margin:6px 0 8px}
+.grid{padding:0 max(4vw,16px) 16px}
+.card{display:grid;grid-template-columns:220px minmax(0,1fr);gap:8px 24px;padding:18px 0;border-bottom:1px solid var(--line);min-height:120px;transition:opacity .2s}
+.card.quiet .who,.card.quiet .areas{opacity:.5}
+.card h2{font-size:19px;margin:0;line-height:1.15;overflow-wrap:anywhere}
+.card .meta{font-size:13px;color:var(--mute);margin-top:2px}
+.card .meta b{color:var(--live);font-weight:600}
+.areas{display:flex;flex-wrap:wrap;gap:14px 24px;align-content:start}
+.agroup{flex:1 1 240px;min-width:0}
+@media(max-width:700px){.card{grid-template-columns:minmax(0,1fr)}}
+.spark{display:flex;align-items:flex-end;gap:2px;height:28px;margin:10px 0 4px;max-width:200px}
 .spark i{flex:1;background:var(--line);border-radius:2px 2px 0 0;min-height:2px}
 .spark i.on{background:var(--ink)}
-.area{font-size:12px;color:var(--mute);margin:6px 0 2px}
-.nodes{display:flex;flex-wrap:wrap;gap:6px}
-.node{width:18px;height:18px;border-radius:50%;border:2px solid var(--c,var(--mute));background:var(--c,transparent);padding:0;cursor:pointer;position:relative;transition:opacity .2s}
-.node.k0{background:transparent}
-.node.ms{border-radius:3px;transform:rotate(45deg) scale(.85)}
-.node.dim{opacity:.22}
-.node.live{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--live)}
-.node.sel{outline:2px solid var(--ink);outline-offset:3px}
+.area{font-size:13px;font-weight:600;margin:0 0 6px}
+.nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 8px}
+.node{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:14px/1.25 Inter,sans-serif;color:var(--ink);background:color-mix(in srgb,var(--c,var(--mute)) 12%,var(--card));border:1px solid color-mix(in srgb,var(--c,var(--mute)) 35%,transparent);border-left:4px solid var(--c,var(--mute));border-radius:4px;padding:6px 8px;min-height:32px;cursor:pointer;transition:opacity .2s}
+.node .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node .st{font-size:12px;color:var(--mute);white-space:nowrap}
+.node.k0{background:transparent;border-left-style:dashed}
+.node.ms .nm::before{content:"◆ "}
+.node.dim{opacity:.4}
+.node.live{box-shadow:0 0 0 2px var(--live)}
+.node.live .st{color:var(--live);font-weight:600}
+.node.sel{outline:2px solid var(--ink);outline-offset:2px}
+.legend .node{width:auto;min-height:0;padding:2px 8px;cursor:default}
 .loose{font-size:12px;color:var(--mute);margin-top:6px}
 .none{font-size:13px;color:var(--mute)}
 .side{padding:16px max(4vw,16px)}
@@ -87,17 +95,17 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="ctl" id="states" aria-label="Row states shown"></div>
 </section>
 <div class="legend" aria-label="Legend">
-  <span><b class="node" style="--c:var(--k1)"></b>Feature</span>
-  <span><b class="node" style="--c:var(--k2)"></b>Maintenance</span>
-  <span><b class="node" style="--c:var(--k3)"></b>Scaling</span>
-  <span><b class="node ms" style="--c:var(--k4)"></b>Milestone</span>
-  <span><b class="node k0"></b>Kind not set</span>
-  <span><b class="node live" style="--c:var(--mute)"></b>Running now</span>
-  <span><b class="node dim" style="--c:var(--mute)"></b>No work that week</span>
+  <b class="node" style="--c:var(--k1)">Feature</b>
+  <b class="node" style="--c:var(--k2)">Maintenance</b>
+  <b class="node" style="--c:var(--k3)">Scaling</b>
+  <b class="node ms" style="--c:var(--k4)"><span class="nm">Milestone</span></b>
+  <b class="node k0">Kind not set</b>
+  <b class="node live">Running now</b>
+  <b class="node dim">No work that week</b>
 </div>
 <div class="wrap">
   <main class="grid" id="grid"></main>
-  <aside class="side" id="side" aria-live="polite"><p class="none">Select a station to see its row. Shift-click adds to the selection.</p></aside>
+  <aside class="side" id="side" aria-live="polite"><p class="none">Nothing selected.</p></aside>
 </div>
 <details><summary>All rows as a table</summary><div class="scroll"><table id="tbl"></table></div></details>
 <div id="tip" role="tooltip"></div>
@@ -141,7 +149,8 @@ function node(p, r) {
   if (r.live && wkIdx() === 0) cls.push("live");
   if (S.sel.has(key(p, r))) cls.push("sel");
   const style = k ? `style="--c:var(--k${k})"` : "";
-  return `<button type="button" class="${cls.join(" ")}" ${style} data-k="${esc(key(p, r))}" aria-label="${esc(r.name)}, ${esc(r.status || "no status")}, ${esc(KNAME[k])}${r.live ? ", running now" : ""}"></button>`;
+  const st = r.live && wkIdx() === 0 ? "running" : (r.status || "");
+  return `<button type="button" class="${cls.join(" ")}" ${style} data-k="${esc(key(p, r))}" aria-label="${esc(r.name)}, ${esc(r.status || "no status")}, ${esc(KNAME[k])}${r.live ? ", running now" : ""}"><span class="nm">${esc(r.name)}</span><span class="st">${esc(st)}</span></button>`;
 }
 
 function card(p) {
@@ -150,13 +159,15 @@ function card(p) {
   const spark = p.weekly.sessions.map((n, i) => [n + p.weekly.board[i], i]).reverse()
     .map(([n, i]) => `<i class="${i === wkIdx() ? "on" : ""}" style="height:${Math.round(100 * n / max)}%" title="${esc(fmtWeek(S.data.weeks[i]))}: ${n}"></i>`).join("");
   const groups = new Map();
-  for (const r of rows) { const a = r.area || ""; if (!groups.has(a)) groups.set(a, []); groups.get(a).push(r); }
+  const rank = r => (r.live ? 0 : 1 + STATES.indexOf(r.state));
+  for (const r of [...rows].sort((a, b) => rank(a) - rank(b))) { const a = r.area || ""; if (!groups.has(a)) groups.set(a, []); groups.get(a).push(r); }
   const names = [...groups.keys()].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
   const body = !p.board ? `<p class="none">No board.</p>`
     : rows.length === 0 ? `<p class="none">No rows in the states shown.</p>`
-    : names.map(a => (groups.size > 1 || a ? `<div class="area">${esc(a || "No area")}</div>` : "") + `<div class="nodes">${groups.get(a).map(r => node(p, r)).join("")}</div>`).join("");
+    : names.map(a => `<div class="agroup">${groups.size > 1 || a ? `<div class="area">${esc(a || "No area")}</div>` : ""}<div class="nodes">${groups.get(a).map(r => node(p, r)).join("")}</div></div>`).join("");
   const loose = p.loose.worktrees.length ? `<div class="loose">${p.loose.worktrees.length} worktree${p.loose.worktrees.length > 1 ? "s" : ""} not matched to a row</div>` : "";
-  return `<article class="card${projOn(p) ? "" : " quiet"}"><h2>${esc(p.name)}<small>${p.live ? "running · " : ""}${esc(p.last_activity || "")}</small></h2><div class="spark" aria-hidden="true">${spark}</div>${body}${loose}</article>`;
+  const live = p.rows.filter(r => r.live).length;
+  return `<article class="card${projOn(p) ? "" : " quiet"}"><div class="who"><h2>${esc(p.name)}</h2><div class="meta">${p.live ? `<b>${live ? live + " running" : "running"}</b> · ` : ""}${p.last_activity ? "last " + esc(p.last_activity) : "no recent sessions"}</div><div class="spark" aria-hidden="true">${spark}</div><div class="meta">${p.rows.length} rows</div>${loose}</div><div class="areas">${body}</div></article>`;
 }
 
 function render() {
@@ -174,7 +185,7 @@ function find(k) { for (const p of S.data.projects) for (const r of p.rows) if (
 
 function side() {
   const picked = [...S.sel].map(find).filter(Boolean);
-  if (!picked.length) { $("side").innerHTML = `<p class="none">Select a station to see its row. Shift-click adds to the selection.</p>`; return; }
+  if (!picked.length) { $("side").innerHTML = `<p class="none">Nothing selected.</p>`; return; }
   if (picked.length > 1) {
     $("side").innerHTML = `<h2>${picked.length} rows selected</h2><ul>${picked.map(([p, r]) => `<li>${esc(p.name)} / ${esc(r.name)}</li>`).join("")}</ul><button type="button" class="chip" id="clr">Clear</button>`;
     return;
