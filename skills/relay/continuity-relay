@@ -1,0 +1,123 @@
+#!/bin/bash
+# continuity-relay — hand mandated features to new agents, board first.
+#
+#   continuity-relay [--detach] <feature>...      (at most four)
+#
+# Each feature must already carry a mandate (`mandate:` on its row) and a
+# handoff at .continuity/handoffs/<feature>.md; the relay skill writes those.
+# Per feature this picks a name (<feature>-<N>, lowest N with no
+# .claude/worktrees/<name>), sets `owner: <name>` and renames the handoff's
+# `git switch -c <feature>-step-…` branch to `<name>-step-…`. Then:
+#
+# 1. continuity-save --land, so origin/<default> holds the owner and handoff
+#    before any agent starts: agent-spawn cuts its worktree from there, and an
+#    agent that can't see its owner line starts cold. If the board does not
+#    land, nothing is spawned, the edits are taken back, and it exits 2.
+# 2. --detach: let go of this checkout's branch (git switch --detach) so a
+#    handoff that checks that branch out can take it.
+# 3. agent-spawn <name> --prompt "/startup" per feature, judged by its exit
+#    status. A failed spawn takes back that feature's owner and branch name;
+#    the mandate and handoff stay. One more save (--land) records that.
+#
+# Prints, per feature:
+#   RELAY: <name> spawned — owns <feature>        then its "  Open it: …" line
+#   MANDATE: <feature> kept — <name> didn't start  then its "  Open it: …" line
+# and "Check on them: agent-spawn status" when any agent started.
+#
+# Exit: 0 all spawned · 1 some spawns failed · 2 board didn't land, nothing
+# spawned · 3 not usable (no spawner, no board, a feature it can't relay).
+
+set -u
+DETACH=0
+[ "${1:-}" = "--detach" ] && { DETACH=1; shift; }
+[ $# -ge 1 ] || { echo "usage: continuity-relay [--detach] <feature>..." >&2; exit 3; }
+[ $# -le 4 ] || { echo "REFUSED: at most four features per relay (got $#)"; exit 3; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SAVE="$HERE/../wrap-up/continuity-save"
+. "$HERE/../../lib/continuity-board.sh" || { echo "FAILED: lib/continuity-board.sh missing"; exit 3; }
+
+command -v agent-spawn >/dev/null 2>&1 || { echo "NO SPAWNER: agent-spawn is not on PATH — mandates stay for the next session"; exit 3; }
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "SKIP: not a git repository"; exit 3; }
+TOP=$(git rev-parse --show-toplevel); cd "$TOP" || exit 3
+B=.continuity/feature-status.yml
+[ -f "$B" ] || { echo "SKIP: no $B here"; exit 3; }
+ME=$(basename "$TOP")
+MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+
+# --- check every feature before touching anything
+for f in "$@"; do
+  row=$(cb_row "$f" < "$B") || { echo "REFUSED: no row '$f' on the board"; exit 3; }
+  printf '%s\n' "$row" | grep -Eq '^[[:space:]]+mandate:' || { echo "REFUSED: '$f' has no mandate"; exit 3; }
+  owner=$(cb_facts < "$B" | awk -F'\t' -v f="$f" '$1 == "rowx" && $3 == f { print $8 }')
+  [ -z "$owner" ] || [ "$owner" = "$ME" ] || { echo "REFUSED: '$f' is owned by $owner"; exit 3; }
+  [ -f ".continuity/handoffs/$f.md" ] || { echo "REFUSED: '$f' has no .continuity/handoffs/$f.md"; exit 3; }
+done
+
+# --- names, owners, handoff branches
+NAMES=()
+taken() { local n=$1 x; [ -e "$MAIN/.claude/worktrees/$n" ] && return 0; for x in "${NAMES[@]:-}"; do [ "$x" = "$n" ] && return 0; done; return 1; }
+for f in "$@"; do
+  n=1; while taken "$f-$n"; do n=$((n + 1)); done
+  NAMES+=("$f-$n")
+done
+
+set_owner() {   # <feature> <value or empty>
+  local t; t=$(mktemp) || return 1
+  cb_set_field "$1" owner "$2" < "$B" > "$t" && cat "$t" > "$B"; local rc=$?; rm -f "$t"; return $rc
+}
+rename_branch() {   # <feature> <from-prefix> <to-prefix>
+  local h=".continuity/handoffs/$1.md" t; t=$(mktemp) || return 1
+  sed "s/switch -c $2-step-/switch -c $3-step-/g" "$h" > "$t" && cat "$t" > "$h"; rm -f "$t"
+}
+take_back() {   # <index>
+  local f=${FEAT[$1]} name=${NAMES[$1]}
+  set_owner "$f" "" && rename_branch "$f" "$name" "$f"
+}
+
+FEAT=("$@")
+i=0
+for f in "${FEAT[@]}"; do
+  set_owner "$f" "${NAMES[$i]}" || { echo "FAILED: could not set owner on '$f'"; exit 3; }
+  rename_branch "$f" "$f" "${NAMES[$i]}"
+  i=$((i + 1))
+done
+
+# --- 1. land the board
+out=$("$SAVE" --land -m "continuity: relay $* to ${NAMES[*]}" 2>&1)
+first=$(printf '%s\n' "$out" | head -1)
+case "$first" in
+  "SAVED:"*|"SAVED LOCALLY:"*"(no origin remote)") ;;
+  *)
+    for i in "${!FEAT[@]}"; do take_back "$i"; done
+    "$SAVE" -m "continuity: relay of $* not started — board didn't land" >/dev/null 2>&1
+    echo "NOT RELAYED: the board didn't reach the default branch, so no agent was started."
+    printf '%s\n' "$out" | sed 's/^/  /'
+    exit 2 ;;
+esac
+
+# --- 2. let go of the branch
+[ $DETACH -eq 1 ] && git switch -q --detach
+
+# --- 3. spawn
+started=0; failed=0
+for i in "${!FEAT[@]}"; do
+  f=${FEAT[$i]}; name=${NAMES[$i]}
+  sout=$(agent-spawn "$name" --prompt "/startup" 2>&1); src=$?
+  open=$(printf '%s\n' "$sout" | grep -m1 'Open it:' | sed 's/^[[:space:]]*//')
+  [ -n "$open" ] || open=$(printf '%s\n' "$sout" | grep -v '^[[:space:]]*$' | tail -1 | sed 's/^[[:space:]]*//')
+  if [ $src -eq 0 ]; then
+    echo "RELAY: $name spawned — owns $f"; started=$((started + 1))
+  else
+    take_back "$i"
+    echo "MANDATE: $f kept — $name didn't start"; failed=$((failed + 1))
+  fi
+  [ -n "$open" ] && echo "  $open"
+done
+
+if [ $failed -gt 0 ]; then
+  sv=$("$SAVE" --land -m "continuity: relay didn't start for $failed feature(s); mandates kept" 2>&1 | head -1)
+  echo "  board: $sv"
+fi
+[ $started -gt 0 ] && echo "Check on them: agent-spawn status"
+[ $failed -eq 0 ] && exit 0 || exit 1
