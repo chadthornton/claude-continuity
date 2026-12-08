@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-08
+
 ### Added
 - `lib/continuity-release <version>` / `--rollback <tag>`: the one way to release. Refuses unless the checkout is clean at origin/main, every `tests/test_*.py` exits 0 and the three version strings agree; then bumps, tags, pushes, moves the runtime clone sessions load from (`~/.claude/plugin-src/claude-continuity`) to the tag, refreshes the plugin and checks the runtime and the cache both hold it. Why: sessions ran the dev checkout directly, so any merge or edit there went live unreleased.
 - `tests/test_versions.py`: plugin.json, marketplace.json and the newest CHANGELOG release must name the same version.
