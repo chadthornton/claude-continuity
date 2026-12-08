@@ -1,0 +1,127 @@
+#!/bin/bash
+# continuity-release — release claude-continuity and put it live.
+#
+#   continuity-release <version>          release origin/main as <version>
+#   continuity-release --rollback <tag>   put an earlier release back live
+#
+# Sessions load the plugin from a runtime clone pinned at a release tag
+# (~/.claude/plugin-src/claude-continuity; the claude-continuity-local
+# marketplace points there), and Claude Code keeps a versioned copy in its
+# plugin cache. This script is the only thing that moves either.
+#
+# A release refuses, before changing anything, unless: the checkout has no
+# uncommitted changes and HEAD is origin/main; every tests/test_*.py exits 0
+# (judged by exit status, never by output); plugin.json, marketplace.json and
+# the newest CHANGELOG release agree; <version> is newer; and [Unreleased] has
+# entries. Then it bumps the two JSON files and the CHANGELOG heading, commits,
+# tags v<version>, pushes main and the tag, moves the runtime clone to the tag,
+# runs `claude plugin marketplace update` + `claude plugin update`, and checks
+# that the runtime clone and the cache both hold the release.
+#
+# Run it from a checkout of the repo (a worktree is fine), not the runtime clone.
+#
+# Seams (tests): CONTINUITY_RUNTIME, CONTINUITY_PLUGIN_CACHE, CONTINUITY_CLAUDE.
+set -uo pipefail
+
+RUNTIME=${CONTINUITY_RUNTIME:-$HOME/.claude/plugin-src/claude-continuity}
+CACHE=${CONTINUITY_PLUGIN_CACHE:-$HOME/.claude/plugins/cache/claude-continuity-local/claude-continuity}
+CLAUDE=${CONTINUITY_CLAUDE:-$(command -v claude 2>/dev/null)}
+MARKETPLACE=claude-continuity-local
+PLUGIN=claude-continuity@claude-continuity-local
+BRANCH=main
+
+die() { echo "REFUSED: $*" >&2; exit 1; }
+fail() { echo "FAILED: $*" >&2; exit 2; }
+semver_ok() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+# newer A B: 0 when A > B (semver)
+newer() {
+  local IFS=.; local -a a=($1) b=($2)
+  for i in 0 1 2; do
+    (( a[i] > b[i] )) && return 0
+    (( a[i] < b[i] )) && return 1
+  done
+  return 1
+}
+json_version() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["version"] if "version" in d else d["plugins"][0]["version"])' "$1"; }
+changelog_version() { sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$1" | head -1; }
+
+# Point the runtime clone at <tag>, refresh Claude Code's copy, then check both.
+go_live() {
+  local tag=$1 version=$2 want
+  [ -d "$RUNTIME/.git" ] || fail "no runtime clone at $RUNTIME"
+  git -C "$RUNTIME" fetch -q --tags origin || fail "couldn't fetch into the runtime clone $RUNTIME"
+  [ -z "$(git -C "$RUNTIME" status --porcelain --untracked-files=no)" ] || fail "the runtime clone $RUNTIME has local edits; left as is"
+  git -C "$RUNTIME" checkout -q --detach "$tag" || fail "couldn't move the runtime clone to $tag"
+  echo "LIVE: runtime clone at $tag ($RUNTIME)"
+  [ -n "$CLAUDE" ] || fail "no claude binary to refresh the plugin; the runtime clone is at $tag"
+  "$CLAUDE" plugin marketplace update "$MARKETPLACE" >/dev/null 2>&1 || fail "claude plugin marketplace update failed; the runtime clone is at $tag"
+  "$CLAUDE" plugin update "$PLUGIN" >/dev/null 2>&1 || fail "claude plugin update failed; the runtime clone is at $tag"
+  want=$(git -C "$RUNTIME" rev-parse "$tag^{commit}")
+  [ "$(git -C "$RUNTIME" rev-parse HEAD)" = "$want" ] || fail "runtime clone isn't at $tag"
+  [ "$(json_version "$RUNTIME/.claude-plugin/plugin.json")" = "$version" ] || fail "runtime clone's plugin.json isn't $version"
+  [ -d "$CACHE/$version" ] || fail "no cached copy at $CACHE/$version after the update"
+  diff -rq -x .git "$RUNTIME" "$CACHE/$version" >/dev/null 2>&1 || fail "the cached copy $CACHE/$version differs from the runtime clone"
+  echo "VERIFIED: runtime clone and cache both hold $version; sessions pick it up when they restart"
+}
+
+# ── rollback ────────────────────────────────────────────────────────────────
+if [ "${1:-}" = "--rollback" ]; then
+  tag=${2:-}; [ -n "$tag" ] || die "usage: continuity-release --rollback <tag>"
+  [ -d "$RUNTIME/.git" ] || die "no runtime clone at $RUNTIME"
+  git -C "$RUNTIME" fetch -q --tags origin 2>/dev/null
+  git -C "$RUNTIME" rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "no tag $tag"
+  version=$(git -C "$RUNTIME" show "$tag:.claude-plugin/plugin.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') \
+    || die "can't read $tag's version"
+  go_live "$tag" "$version"
+  exit 0
+fi
+
+# ── release ─────────────────────────────────────────────────────────────────
+version=${1:-}
+semver_ok "$version" || die "usage: continuity-release <version> (MAJOR.MINOR.PATCH), got '${version}'"
+repo=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git checkout"
+cd "$repo" || die "can't enter $repo"
+[ "$(cd "$RUNTIME" 2>/dev/null && pwd -P)" != "$(pwd -P)" ] || die "run this from a dev checkout, not the runtime clone"
+
+[ -z "$(git status --porcelain --untracked-files=no)" ] || die "uncommitted changes in $repo; commit or set them aside first"
+git fetch -q origin "$BRANCH" --tags || die "couldn't fetch origin"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$BRANCH")" ] \
+  || die "HEAD ($(git rev-parse --short HEAD)) isn't origin/$BRANCH ($(git rev-parse --short "origin/$BRANCH")); release only what's on origin/$BRANCH"
+
+pv=$(json_version .claude-plugin/plugin.json) || die "can't read .claude-plugin/plugin.json"
+mv=$(json_version .claude-plugin/marketplace.json) || die "can't read .claude-plugin/marketplace.json"
+cv=$(changelog_version CHANGELOG.md)
+[ "$pv" = "$mv" ] && [ "$pv" = "$cv" ] \
+  || die "versions disagree: plugin.json $pv, marketplace.json $mv, CHANGELOG $cv"
+newer "$version" "$pv" || die "$version isn't newer than the current $pv"
+git rev-parse -q --verify "refs/tags/v$version" >/dev/null && die "tag v$version already exists"
+unreleased=$(awk '/^## \[Unreleased\]/{on=1; next} /^## \[/{on=0} on && /^- /' CHANGELOG.md)
+[ -n "$unreleased" ] || die "nothing under [Unreleased] in CHANGELOG.md"
+
+failed=()
+for t in tests/test_*.py; do
+  [ -e "$t" ] || continue
+  python3 "$t" >/dev/null 2>&1 || failed+=("$(basename "$t")")
+done
+[ ${#failed[@]} -eq 0 ] || die "tests failed: ${failed[*]}"
+echo "CHECKED: clean, at origin/$BRANCH, versions agree ($pv), tests pass"
+
+python3 - "$version" <<'PY' || fail "couldn't write the version"
+import json, sys, datetime
+v = sys.argv[1]
+def rewrite(p, change):
+    d = json.load(open(p)); change(d)
+    open(p, 'w').write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
+rewrite('.claude-plugin/plugin.json', lambda d: d.update(version=v))
+rewrite('.claude-plugin/marketplace.json', lambda d: d['plugins'][0].update(version=v))
+c = open('CHANGELOG.md').read()
+c = c.replace('## [Unreleased]\n', f'## [Unreleased]\n\n## [{v}] - {datetime.date.today().isoformat()}\n', 1)
+open('CHANGELOG.md', 'w').write(c)
+PY
+git commit -q -am "release: $version" || fail "couldn't commit the release"
+git tag -a "v$version" -m "$version" || fail "couldn't tag v$version"
+git push -q origin "HEAD:$BRANCH" || fail "couldn't push $BRANCH (someone pushed meanwhile?); the release commit and tag are local only"
+git push -q origin "v$version" || fail "pushed $BRANCH but not the tag v$version; run: git push origin v$version"
+echo "RELEASED: v$version ($(git rev-parse --short HEAD)) on origin/$BRANCH"
+
+go_live "v$version" "$version"

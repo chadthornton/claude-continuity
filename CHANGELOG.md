@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- `lib/continuity-release <version>` / `--rollback <tag>`: the one way to release. Refuses unless the checkout is clean at origin/main, every `tests/test_*.py` exits 0 and the three version strings agree; then bumps, tags, pushes, moves the runtime clone sessions load from (`~/.claude/plugin-src/claude-continuity`) to the tag, refreshes the plugin and checks the runtime and the cache both hold it. Why: sessions ran the dev checkout directly, so any merge or edit there went live unreleased.
+- `tests/test_versions.py`: plugin.json, marketplace.json and the newest CHANGELOG release must name the same version.
 - `/save`: the one "save the board" command, usable any time — wrap-up's save steps (newest board, status, decisions, retrospect, handoff, continuity-save) plus `/save quick` (checkpoint's zero-question subagent). Saving no longer implies the session ended.
 - `/relay` + `skills/relay/continuity-relay`: mandates, relays and the worktree sweep moved out of wrap-up into the closing path (`/close-up-shop` runs `/save` then `/relay`). The script lands the board, then spawns, and takes back the owner of any agent that didn't start.
 - `continuity-save --land`: land this save on origin/<default> even when the project hasn't opted in, without changing the setting.
