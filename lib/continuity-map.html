@@ -42,7 +42,7 @@ h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:bala
 .card.quiet .who,.card.quiet .areas{opacity:.5}
 .card h2{font-size:19px;margin:0;line-height:1.15;overflow-wrap:anywhere}
 .card .meta{font-size:13px;color:var(--mute);margin-top:2px}
-.card .meta b{color:var(--live);font-weight:600}
+.card .meta b{color:var(--live);font-weight:500}
 .areas{display:flex;flex-wrap:wrap;gap:14px 24px;align-content:start}
 .agroup{flex:1 1 240px;min-width:0}
 @media(max-width:700px){.card{grid-template-columns:minmax(0,1fr)}}
@@ -54,11 +54,11 @@ h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:bala
 .node{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:14px/1.25 Inter,sans-serif;color:var(--ink);background:color-mix(in srgb,var(--c,var(--mute)) 12%,var(--card));border:1px solid color-mix(in srgb,var(--c,var(--mute)) 35%,transparent);border-left:4px solid var(--c,var(--mute));border-radius:4px;padding:6px 8px;min-height:32px;cursor:pointer;transition:opacity .2s}
 .node .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .node .st{font-size:12px;color:var(--mute);white-space:nowrap}
-.node.k0{background:transparent;border-left-style:dashed}
+.node.k0{background:var(--card);border-color:var(--line);border-left-color:color-mix(in srgb,var(--mute) 45%,transparent)}
 .node.ms .nm::before{content:"◆ "}
-.node.dim{opacity:.4}
-.node.live{box-shadow:0 0 0 2px var(--live)}
-.node.live .st{color:var(--live);font-weight:600}
+.node.dim{opacity:.55}
+.node .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none}
+.node.live .st{color:var(--live)}
 .node.sel{outline:2px solid var(--ink);outline-offset:2px}
 .legend .node{width:auto;min-height:0;padding:2px 8px;cursor:default}
 .loose{font-size:12px;color:var(--mute);margin-top:6px}
@@ -100,7 +100,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <b class="node" style="--c:var(--k3)">Scaling</b>
   <b class="node ms" style="--c:var(--k4)"><span class="nm">Milestone</span></b>
   <b class="node k0">Kind not set</b>
-  <b class="node live">Running now</b>
+  <b class="node live k0"><i class="dot"></i>Running now</b>
   <b class="node dim">No work that week</b>
 </div>
 <div class="wrap">
@@ -150,7 +150,7 @@ function node(p, r) {
   if (S.sel.has(key(p, r))) cls.push("sel");
   const style = k ? `style="--c:var(--k${k})"` : "";
   const st = r.live && wkIdx() === 0 ? "running" : (r.status || "");
-  return `<button type="button" class="${cls.join(" ")}" ${style} data-k="${esc(key(p, r))}" aria-label="${esc(r.name)}, ${esc(r.status || "no status")}, ${esc(KNAME[k])}${r.live ? ", running now" : ""}"><span class="nm">${esc(r.name)}</span><span class="st">${esc(st)}</span></button>`;
+  return `<button type="button" class="${cls.join(" ")}" ${style} data-k="${esc(key(p, r))}" aria-label="${esc(r.name)}, ${esc(r.status || "no status")}, ${esc(KNAME[k])}${r.live ? ", running now" : ""}">${r.live && wkIdx() === 0 ? '<i class="dot"></i>' : ""}<span class="nm">${esc(r.name)}</span><span class="st">${esc(st)}</span></button>`;
 }
 
 function card(p) {
@@ -167,7 +167,7 @@ function card(p) {
     : names.map(a => `<div class="agroup">${groups.size > 1 || a ? `<div class="area">${esc(a || "No area")}</div>` : ""}<div class="nodes">${groups.get(a).map(r => node(p, r)).join("")}</div></div>`).join("");
   const loose = p.loose.worktrees.length ? `<div class="loose">${p.loose.worktrees.length} worktree${p.loose.worktrees.length > 1 ? "s" : ""} not matched to a row</div>` : "";
   const live = p.rows.filter(r => r.live).length;
-  return `<article class="card${projOn(p) ? "" : " quiet"}"><div class="who"><h2>${esc(p.name)}</h2><div class="meta">${p.live ? `<b>${live ? live + " running" : "running"}</b> · ` : ""}${p.last_activity ? "last " + esc(p.last_activity) : "no recent sessions"}</div><div class="spark" aria-hidden="true">${spark}</div><div class="meta">${p.rows.length} rows</div>${loose}</div><div class="areas">${body}</div></article>`;
+  return `<article class="card${projOn(p) ? "" : " quiet"}"><div class="who"><h2>${esc(p.name)}</h2><div class="meta">${p.live ? `<b>${live ? live + " running" : "running"}</b> · ` : ""}${p.last_activity ? "last " + esc(p.last_activity) : "no recent sessions"}</div><div class="spark" aria-hidden="true">${spark}</div><div class="meta">${p.rows.length} row${p.rows.length === 1 ? "" : "s"}</div>${loose}</div><div class="areas">${body}</div></article>`;
 }
 
 function render() {
