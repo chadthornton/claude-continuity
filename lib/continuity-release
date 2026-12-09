@@ -20,12 +20,19 @@
 #
 # Run it from a checkout of the repo (a worktree is fine), not the runtime clone.
 #
-# Seams (tests): CONTINUITY_RUNTIME, CONTINUITY_PLUGIN_CACHE, CONTINUITY_CLAUDE.
+# Last, when repo-publish is installed (Chad's claude-config), it syncs the public
+# copy: the stripped, scanned github.com/chadthornton/claude-continuity, published
+# from the private claude-continuity-dev. A failed sync leaves the release live.
+#
+# Seams (tests): CONTINUITY_RUNTIME, CONTINUITY_PLUGIN_CACHE, CONTINUITY_CLAUDE,
+# CONTINUITY_PUBLISH (empty = don't publish).
 set -uo pipefail
 
 RUNTIME=${CONTINUITY_RUNTIME:-$HOME/.claude/plugin-src/claude-continuity}
 CACHE=${CONTINUITY_PLUGIN_CACHE:-$HOME/.claude/plugins/cache/claude-continuity-local/claude-continuity}
 CLAUDE=${CONTINUITY_CLAUDE-$(command -v claude 2>/dev/null)}
+PUBLISH=${CONTINUITY_PUBLISH-$(command -v repo-publish 2>/dev/null)}
+PUBLIC_NAME=claude-continuity
 INSTALLED=${CONTINUITY_INSTALLED:-$HOME/.claude/plugins/installed_plugins.json}
 MARKETPLACE=claude-continuity-local
 PLUGIN=claude-continuity@claude-continuity-local
@@ -149,3 +156,9 @@ git push -q --atomic origin "HEAD:$BRANCH" "v$version" \
 echo "RELEASED: v$version ($(git rev-parse --short HEAD)) on origin/$BRANCH"
 
 go_live "v$version" "$version"
+
+if [ -n "$PUBLISH" ]; then
+  "$PUBLISH" "$(pwd -P)" "$PUBLIC_NAME" --sync \
+    || fail "v$version is released and live, but the public copy ($PUBLIC_NAME) wasn't synced; fix what repo-publish reported above and run: repo-publish $(pwd -P) $PUBLIC_NAME --sync"
+  echo "PUBLISHED: v$version to the public copy $PUBLIC_NAME"
+fi

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- `continuity-release` ends by syncing the public copy with `repo-publish … --sync` when repo-publish is installed (skipped otherwise; a failed sync leaves the release live and says how to retry). Why: the public github.com/chadthornton/claude-continuity is now a stripped, scanned copy of the private claude-continuity-dev, and nothing else would keep it current.
+
 ## [0.18.0] - 2026-12-08
 
 ### Added

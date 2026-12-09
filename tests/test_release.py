@@ -106,7 +106,8 @@ def setup():
 
 def run(fx, *args, cwd=None, **extra):
     env = dict(BASE_ENV, CONTINUITY_RUNTIME=fx['runtime'], CONTINUITY_PLUGIN_CACHE=fx['cache'],
-               CONTINUITY_CLAUDE=fx['stub'], CONTINUITY_INSTALLED=fx['installed'], STUB_LOG=fx['log'])
+               CONTINUITY_CLAUDE=fx['stub'], CONTINUITY_INSTALLED=fx['installed'], STUB_LOG=fx['log'],
+               CONTINUITY_PUBLISH='')
     env.update(extra)
     r = sh(cwd or fx['dev'], RELEASE, *args, env=env, check=False)
     return r.returncode, r.stdout + r.stderr
@@ -227,6 +228,28 @@ expect('release: says it verified', 'VERIFIED' in out, out)
 
 code, out = run(fx, '0.2.0')
 expect('same version again: refused', code != 0 and remote_tags(fx).split() == ['v0.1.0', 'v0.2.0'], out)
+
+# ── publishing the public copy after a release ──────────────────────────────
+PUB_STUB = '#!/bin/bash\necho "$*" >> "$PUB_LOG"\n[ -z "${PUB_FAIL:-}" ]\n'
+fx = setup()
+pub = f"{fx['root']}/repo-publish"; write(pub, PUB_STUB); os.chmod(pub, 0o755)
+pub_log = f"{fx['root']}/pub.log"
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=pub, PUB_LOG=pub_log)
+expect('publish: release exits 0', code == 0, out)
+calls = open(pub_log).read().splitlines() if os.path.exists(pub_log) else []
+expect('publish: syncs the public copy once, from this checkout', calls == [f"{fx['dev']} claude-continuity --sync"], calls)
+expect('publish: after the release is live', -1 < out.find('VERIFIED') < out.find('PUBLISHED'), out)
+
+fx = setup()
+pub = f"{fx['root']}/repo-publish"; write(pub, PUB_STUB); os.chmod(pub, 0o755)
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=pub, PUB_LOG=f"{fx['root']}/pub.log", PUB_FAIL='1')
+expect('publish fails: exits non-zero', code != 0, out)
+expect('publish fails: the release still stands', 'v0.2.0' in remote_tags(fx).split() and runtime_at(fx) == 'v0.2.0', out)
+expect('publish fails: says the release is live and the public copy is behind', 'live' in out and 'public' in out, out)
+
+fx = setup()
+code, out = run(fx, '0.2.0')
+expect('no publish command: release exits 0 without publishing', code == 0 and 'PUBLISHED' not in out, out)
 
 # ── the update leaves a stale cache: reported, not called done ──────────────
 fx = setup()
