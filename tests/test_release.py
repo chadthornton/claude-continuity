@@ -230,26 +230,52 @@ code, out = run(fx, '0.2.0')
 expect('same version again: refused', code != 0 and remote_tags(fx).split() == ['v0.1.0', 'v0.2.0'], out)
 
 # ── publishing the public copy after a release ──────────────────────────────
-PUB_STUB = '#!/bin/bash\necho "$*" >> "$PUB_LOG"\n[ -z "${PUB_FAIL:-}" ]\n'
-fx = setup()
-pub = f"{fx['root']}/repo-publish"; write(pub, PUB_STUB); os.chmod(pub, 0o755)
-pub_log = f"{fx['root']}/pub.log"
-code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=pub, PUB_LOG=pub_log)
+# stub repo-publish: logs its args; PUB_FAIL_DRY / PUB_FAIL_SYNC make that call fail
+PUB_STUB = """#!/bin/bash
+echo "$*" >> "$PUB_LOG"
+case "$*" in *--sync*) [ -z "${PUB_FAIL_SYNC:-}" ] ;; *) [ -z "${PUB_FAIL_DRY:-}" ] ;; esac
+"""
+def pub_fx():
+    fx = setup()
+    fx['pub'] = f"{fx['root']}/repo-publish"; write(fx['pub'], PUB_STUB); os.chmod(fx['pub'], 0o755)
+    fx['pub_log'] = f"{fx['root']}/pub.log"
+    return fx
+def pub_calls(fx):
+    return open(fx['pub_log']).read().splitlines() if os.path.exists(fx['pub_log']) else []
+
+fx = pub_fx()
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=fx['pub'], PUB_LOG=fx['pub_log'])
 expect('publish: release exits 0', code == 0, out)
-calls = open(pub_log).read().splitlines() if os.path.exists(pub_log) else []
-expect('publish: syncs the public copy once, from this checkout', calls == [f"{fx['dev']} claude-continuity --sync"], calls)
-expect('publish: after the release is live', -1 < out.find('VERIFIED') < out.find('PUBLISHED'), out)
+expect('publish: a dry run of origin/main first, then a sync of the release tag',
+       pub_calls(fx) == [f"{fx['dev']} claude-continuity",
+                         f"{fx['dev']} claude-continuity --ref v0.2.0 --sync"], pub_calls(fx))
+expect('publish: says PUBLISHED', 'PUBLISHED' in out, out)
+
+fx = pub_fx()
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=fx['pub'], PUB_LOG=fx['pub_log'], PUB_FAIL_DRY='1')
+untouched('publish dry run fails', fx, code, out)
+expect('publish dry run fails: says why', 'repo-publish' in out, out)
+
+fx = pub_fx()
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=fx['pub'], PUB_LOG=fx['pub_log'], PUB_FAIL_SYNC='1')
+expect('publish sync fails: exit 3, not a failed release', code == 3, (code, out))
+expect('publish sync fails: the release still stands', 'v0.2.0' in remote_tags(fx).split() and runtime_at(fx) == 'v0.2.0', out)
+expect('publish sync fails: NOT PUBLISHED with the retry command',
+       'NOT PUBLISHED' in out and f"'{fx['dev']}' claude-continuity --ref v0.2.0 --sync" in out and '\nPUBLISHED' not in out, out)
+
+fx = pub_fx()
+code, out = run(fx, '0.2.0', STUB_FAIL_UPDATE='1', CONTINUITY_PUBLISH=fx['pub'], PUB_LOG=fx['pub_log'])
+expect('go-live fails: the public copy was still synced', any('--sync' in c for c in pub_calls(fx)), (pub_calls(fx), out))
 
 fx = setup()
-pub = f"{fx['root']}/repo-publish"; write(pub, PUB_STUB); os.chmod(pub, 0o755)
-code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH=pub, PUB_LOG=f"{fx['root']}/pub.log", PUB_FAIL='1')
-expect('publish fails: exits non-zero', code != 0, out)
-expect('publish fails: the release still stands', 'v0.2.0' in remote_tags(fx).split() and runtime_at(fx) == 'v0.2.0', out)
-expect('publish fails: says the release is live and the public copy is behind', 'live' in out and 'public' in out, out)
+env_path = '/usr/bin:/bin:/usr/sbin:/sbin:' + os.path.dirname(GIT)
+code, out = run(fx, '0.2.0', CONTINUITY_PUBLISH_REQUIRED='1', PATH=env_path)
+# run() sets CONTINUITY_PUBLISH=''; required + nothing to publish with must refuse
+untouched('publish required, repo-publish missing', fx, code, out)
 
 fx = setup()
 code, out = run(fx, '0.2.0')
-expect('no publish command: release exits 0 without publishing', code == 0 and 'PUBLISHED' not in out, out)
+expect('publish not required and off: release exits 0 without publishing', code == 0 and 'PUBLISHED' not in out, out)
 
 # ── the update leaves a stale cache: reported, not called done ──────────────
 fx = setup()
