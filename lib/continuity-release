@@ -20,12 +20,30 @@
 #
 # Run it from a checkout of the repo (a worktree is fine), not the runtime clone.
 #
-# Seams (tests): CONTINUITY_RUNTIME, CONTINUITY_PLUGIN_CACHE, CONTINUITY_CLAUDE.
+# Public copy: github.com/chadthornton/claude-continuity is a stripped, scanned copy
+# of the private claude-continuity-dev, made by repo-publish (Chad's claude-config).
+# When repo-publish is installed, the release refuses up front unless its dry run of
+# origin/main is clean, and syncs the release tag right after the push, before going
+# live. A failed sync leaves the release in place: exit 3, NOT PUBLISHED, and the
+# retry command. A checkout of claude-continuity-dev requires repo-publish.
+#
+# Exit: 0 done; 1 refused, nothing changed; 2 failed partway; 3 released, not published.
+#
+# Seams (tests): CONTINUITY_RUNTIME, CONTINUITY_PLUGIN_CACHE, CONTINUITY_CLAUDE,
+# CONTINUITY_PUBLISH (empty = don't publish), CONTINUITY_PUBLISH_REQUIRED (1/empty).
 set -uo pipefail
 
 RUNTIME=${CONTINUITY_RUNTIME:-$HOME/.claude/plugin-src/claude-continuity}
 CACHE=${CONTINUITY_PLUGIN_CACHE:-$HOME/.claude/plugins/cache/claude-continuity-local/claude-continuity}
 CLAUDE=${CONTINUITY_CLAUDE-$(command -v claude 2>/dev/null)}
+PUBLISH=${CONTINUITY_PUBLISH-$(command -v repo-publish 2>/dev/null)}
+PUBLIC_NAME=claude-continuity
+if [ -z "${CONTINUITY_PUBLISH_REQUIRED+x}" ]; then
+  case "$(git remote get-url origin 2>/dev/null)" in
+    */claude-continuity-dev|*/claude-continuity-dev.git) CONTINUITY_PUBLISH_REQUIRED=1 ;;
+    *) CONTINUITY_PUBLISH_REQUIRED= ;;
+  esac
+fi
 INSTALLED=${CONTINUITY_INSTALLED:-$HOME/.claude/plugins/installed_plugins.json}
 MARKETPLACE=claude-continuity-local
 PLUGIN=claude-continuity@claude-continuity-local
@@ -123,6 +141,12 @@ for t in tests/test_*.py; do
 done
 [ ${#failed[@]} -eq 0 ] || die "tests failed: ${failed[*]}"
 why=$(runtime_ready) || die "$why"
+if [ -n "$PUBLISH" ]; then
+  "$PUBLISH" "$(pwd -P)" "$PUBLIC_NAME" \
+    || die "repo-publish's dry run of origin/$BRANCH failed (above); a release would leave the public copy behind. Fix that first"
+elif [ -n "$CONTINUITY_PUBLISH_REQUIRED" ]; then
+  die "repo-publish isn't on PATH; a release from claude-continuity-dev must sync the public copy (~/claude-config/scripts/repo-publish)"
+fi
 echo "CHECKED: clean, at origin/$BRANCH, versions agree ($pv), tests pass"
 
 python3 - "$version" <<'PY' || { git checkout -q -- .claude-plugin CHANGELOG.md; fail "couldn't write the version; nothing changed"; }
@@ -148,4 +172,17 @@ git push -q --atomic origin "HEAD:$BRANCH" "v$version" \
   || fail "couldn't push $BRANCH and v$version (someone pushed meanwhile?); nothing reached origin. Undo locally: $undo"
 echo "RELEASED: v$version ($(git rev-parse --short HEAD)) on origin/$BRANCH"
 
+# Publish the release tag (not origin's tip, which may have moved) before go_live,
+# so a go-live failure doesn't also leave the public copy behind.
+published=skip
+if [ -n "$PUBLISH" ]; then
+  if "$PUBLISH" "$(pwd -P)" "$PUBLIC_NAME" --ref "v$version" --sync; then
+    published=ok; echo "PUBLISHED: v$version to the public copy $PUBLIC_NAME"
+  else
+    published=fail
+    echo "NOT PUBLISHED: v$version is released, but the public copy ($PUBLIC_NAME) wasn't synced. Fix what repo-publish reported above, then run: '$PUBLISH' '$(pwd -P)' $PUBLIC_NAME --ref v$version --sync" >&2
+  fi
+fi
+
 go_live "v$version" "$version"
+[ "$published" != fail ] || exit 3

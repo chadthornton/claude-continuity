@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- `continuity-release` keeps the public copy current: with repo-publish installed it refuses up front unless repo-publish's dry run of origin/main is clean, then syncs the release tag (`--ref v<version> --sync`) right after the push and before going live; a failed sync exits 3 (`NOT PUBLISHED`, with the retry command) and leaves the release in place. A checkout of claude-continuity-dev requires repo-publish. Why: the public github.com/chadthornton/claude-continuity is now a stripped, scanned copy of the private claude-continuity-dev.
+
 ## [0.18.0] - 2026-12-08
 
 ### Added
