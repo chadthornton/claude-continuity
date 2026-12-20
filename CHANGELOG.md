@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-20
+
 ### Added
 - `/startup` opens with a "Waiting on you" block: the questions past sessions stopped on, with **Answer here**, **Reopen the conversation** (through `agent-spawn resume`, only when it would bring back that conversation) or **Not now**. It works on boards over 16 KB, where gates were invisible. Why: example-app's bake-off stopped on two decisions, and nothing led back to them.
 - `continuity-state late <feature>`: what you and Claude said after that session's last save, read from its transcript. Why: the bake-off's board was five days behind the conversation; catching up on return costs nothing, where a reminder to save on every message would have added commits.
