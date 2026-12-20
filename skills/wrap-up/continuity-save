@@ -62,38 +62,55 @@ fi
 
 BRANCH=$(git symbolic-ref --short -q HEAD || echo "(detached)")
 
-# 0a. The `asked` stamp, best-effort. When the feature this session just saved waits on the
-#     user (its next open step carries a gate), its row records which session asked, where and
-#     when, so /startup can lead back to it; once the next step is open work the stamp goes.
-#     "This session saved it" means last_session was rewritten: it differs from origin's board
-#     (which a checkout may have just taken over) and, except under --resolve, whose commit
-#     already holds it, from HEAD's. An edit that touches any other line is thrown away.
+# 0a. The `asked` stamp, best-effort. A row whose next open step carries a gate waits on the
+#     user; it records which session asked, where and when, so /startup can lead back to it.
+#     This session asked when it rewrote last_session to name the row, or changed the row's
+#     questions. "Rewrote" is judged against origin's board (a checkout may have just taken a
+#     peer's edits over) and HEAD's, except under --resolve, whose commit already holds them.
+#     A stamp goes when its row no longer waits. An edit to any other line is thrown away.
 BOARD=.continuity/feature-status.yml
-BOARD_BEFORE=""   # the board as the session left it, when the stamp changed it
+BOARD_BEFORE=""   # the board as the session left it, when a stamp changed it
 last_session_of() { awk '/^last_session:/ { on = 1; print; next } /^[^ #]/ { on = 0 } on'; }
 asked_step() {
-  local feature facts mine dref value="" tmp sid="${CLAUDE_CODE_SESSION_ID:-}" co
+  local dref tmp feature mine value sid="${CLAUDE_CODE_SESSION_ID:-}" co act name
   [ -f "$BOARD" ] || return 0
   case "$sid" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
-  mine=$(last_session_of < "$BOARD")
-  [ -n "$mine" ] || return 0
-  [ $RESOLVE -eq 1 ] || [ "$mine" != "$(git show "HEAD:$BOARD" 2>/dev/null | last_session_of)" ] || return 0
-  dref=$(cc_default_ref 2>/dev/null) && [ "$mine" = "$(git show "$dref:$BOARD" 2>/dev/null | last_session_of)" ] && return 0
-  feature=$(printf '%s\n' "$mine" | sed -n 's/^  *feature: *//p' | head -1 | sed -e 's/ *#.*$//' -e 's/^["'\'']//' -e 's/["'\''] *$//')
-  [ -n "$feature" ] || return 0
-  facts=$(cb_facts < "$BOARD" | awk -F'\t' -v f="$feature" '$2 == "features" && $3 == f && ($1 == "ask" || $1 == "asked") { print $1 }')
-  co=$(basename "$PWD"); co=${co//\\/}; co=${co//\"/}
-  case "$facts" in
-    ask|ask$'\n'*|*$'\n'ask|*$'\n'ask$'\n'*) value="{session: \"$sid\", checkout: \"$co\", saved: $(date -u +%Y-%m-%dT%H:%M:%SZ)}" ;;
-    asked*) ;;
-    *) return 0 ;;
-  esac
   tmp=$(mktemp -d 2>/dev/null) && [ -d "$tmp" ] || return 0
-  if cb_set_field "$feature" asked "$value" < "$BOARD" > "$tmp/new" \
-     && ! diff "$BOARD" "$tmp/new" | grep '^[<>]' | grep -qvE '^[<>] +asked:' \
+  awk 1 "$BOARD" > "$tmp/old"   # with a final newline, which the writer adds
+  : > "$tmp/head"; : > "$tmp/origin"
+  [ $RESOLVE -eq 1 ] || git show "HEAD:$BOARD" > "$tmp/head" 2>/dev/null
+  dref=$(cc_default_ref 2>/dev/null) && git show "$dref:$BOARD" > "$tmp/origin" 2>/dev/null
+  mine=$(last_session_of < "$tmp/old"); feature=""
+  if [ -n "$mine" ] && [ "$mine" != "$(last_session_of < "$tmp/head")" ] && [ "$mine" != "$(last_session_of < "$tmp/origin")" ]; then
+    feature=$(printf '%s\n' "$mine" | sed -n 's/^  *feature: *//p' | head -1 | sed -e 's/ *#.*$//' -e 's/^["'\'']//' -e 's/["'\''] *$//')
+  fi
+  for name in old head origin; do cb_facts < "$tmp/$name" > "$tmp/$name.facts"; done
+  # One line per row to touch: "stamp <row>" or "clear <row>".
+  F="$feature" awk -F'\t' '
+    FNR == 1 { file++ }
+    $2 != "features" { next }
+    $1 == "row" { seen[file, $3] = 1 }
+    $1 == "ask" { asks[file, $3] = asks[file, $3] $4 "\001" $5 "\002" }
+    file == 1 && $1 == "row" { rows[++n] = $3 }
+    file == 1 && $1 == "asked" { stamped[$3] = 1 }
+    # an older board (2 HEAD, 3 origin) that has the row with other questions, or no such board
+    function moved(b, r) { return !has[b] || ((b, r) in seen && asks[b, r] != asks[1, r]) }
+    $1 == "row" { has[file] = 1 }
+    END { for (i = 1; i <= n; i++) { r = rows[i]
+      if (asks[1, r] == "") { if (r in stamped) print "clear\t" r }
+      else if (r == ENVIRON["F"] || ((has[2] || has[3]) && moved(2, r) && moved(3, r))) print "stamp\t" r } }
+  ' "$tmp/old.facts" "$tmp/head.facts" "$tmp/origin.facts" > "$tmp/todo"
+  co=$(basename "$PWD"); co=${co//\\/}; co=${co//\"/}
+  cp "$tmp/old" "$tmp/new"
+  while IFS=$'\t' read -r act name; do
+    value=""
+    [ "$act" = stamp ] && value="{session: \"$sid\", checkout: \"$co\", saved: $(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+    cb_set_field "$name" asked "$value" < "$tmp/new" > "$tmp/next" && mv "$tmp/next" "$tmp/new"
+  done < "$tmp/todo"
+  if ! cmp -s "$tmp/old" "$tmp/new" && ! diff "$tmp/old" "$tmp/new" | grep '^[<>]' | grep -qvE '^[<>] +asked:' \
      && cp "$BOARD" "$tmp/before"; then
     BOARD_BEFORE="$tmp/before"
-    cat "$tmp/new" > "$BOARD"; rm -f "$tmp/new"
+    cat "$tmp/new" > "$BOARD"
   else
     rm -rf "$tmp"
   fi

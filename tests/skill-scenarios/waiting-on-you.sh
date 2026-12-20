@@ -46,7 +46,7 @@ echo "# app" > README.md; printf '.claude/worktrees/\n.continuity/last-activity.
 git add -A; git commit -qm init; git push -q origin main; git remote set-head origin -a >/dev/null
 git worktree add -q -b pilot-1 .claude/worktrees/pilot-1
 p="$root/claude/projects/-work-pilot-1"; mkdir -p "$p" "$root/claude/sessions" "$root/bin"
-say() { jq -cn --arg t "$1" --arg x "$2" --arg at "$3" '{type: $t, timestamp: $at, message: {role: $t, content: [{type: "text", text: $x}]}} + (if $t == "user" then {origin: {kind: "human"}} else {} end)'; }
+say() { jq -cn --arg cwd "$root/work/.claude/worktrees/pilot-1" --arg t "$1" --arg x "$2" --arg at "$3" '{cwd: $cwd, type: $t, timestamp: $at, message: {role: $t, content: [{type: "text", text: $x}]}} + (if $t == "user" then {origin: {kind: "human"}} else {} end)'; }
 { say assistant "Saved. Build the pilot, and cap lists at 60?" "${day}T14:00:30.000Z"
   say user "60 is too many. Small cities can have as much variety as big ones. Use whatever count a guidebook gives, within 20%." "${day}T14:10:00.000Z"
   say assistant "That beats a cap (HERON-29): the guidebook splits each city where visitors notice a difference, so Tokyo gets 29, Sydney 26. I'd use the guidebook's count, give or take 20%. Does that rule stand, and is the pilot a go?" "${day}T14:11:00.000Z"

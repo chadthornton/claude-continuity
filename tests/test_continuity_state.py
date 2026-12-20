@@ -292,6 +292,12 @@ def said(kind, text, at, **kw):
     return json.dumps(r) + '\n'
 
 
+def transcript(root, sid, text, folder='-repo-bake', cwd=None):
+    cwd = cwd or f'{root}/repo/.claude/worktrees/bake'
+    text = ''.join(json.dumps({'cwd': cwd, **json.loads(l)}) + '\n' for l in text.splitlines())
+    write(f'{root}/claude/projects/{folder}/{sid}.jsonl', text)
+
+
 def wsetup(rows, filler=''):
     """A repo whose agent worktree `bake` holds an ended session, plus a Claude config dir and an agent-spawn."""
     root = os.path.realpath(tempfile.mkdtemp()); repo = f'{root}/repo'; os.makedirs(repo)
@@ -308,10 +314,6 @@ def wstate(root, cwd, *args, sid='me', path=None):
     env = dict(ENV, CLAUDE_CONFIG_DIR=f'{root}/claude', CLAUDE_CODE_SESSION_ID=sid, PATH=path or f'{root}/bin:' + ENV['PATH'])
     r = subprocess.run([STATE, *args], cwd=cwd, env=env, capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
-
-
-def transcript(root, sid, text, folder='-repo-bake'):
-    write(f'{root}/claude/projects/{folder}/{sid}.jsonl', text)
 
 
 def live(root, sid, cwd, pid=None, start=None):
@@ -380,6 +382,52 @@ root, repo = wsetup(rows, filler='# ' + 'x' * 20000 + '\n')
 rc, out = wstate(root, repo); sec = section(out, 'waiting')
 names = [l.split()[0] for l in sec.splitlines() if l and not l.startswith(' ')]
 expect('W6 newest three, then a count, on a summarised board', 'SUMMARISED' in out and names[:3] == ['f4', 'f3', 'f2'] and '2 more' in sec and 'f1 ' not in sec and 'done-one' not in sec, sec)
+shutil.rmtree(root)
+
+# W8. Everything the user said counts, however Claude Code stored it; nothing they didn't say does.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake'))
+at = '2026-12-20T15:00:%02d.000Z'
+transcript(root, 'old-1',
+    json.dumps({'type': 'attachment', 'timestamp': at % 1, 'attachment': {'type': 'queued_command', 'commandMode': 'prompt', 'origin': {'kind': 'human'}, 'prompt': 'QUEUED words'}}) + '\n'
+    + json.dumps({'type': 'attachment', 'timestamp': at % 2, 'attachment': {'type': 'queued_command', 'commandMode': 'prompt', 'isMeta': True, 'origin': {'kind': 'peer'}, 'prompt': 'QUEUED PEER'}}) + '\n'
+    + json.dumps({'type': 'user', 'timestamp': at % 3, 'message': {'content': [{'type': 'tool_result', 'content': 'x'}]}, 'toolUseResult': {'questions': [], 'answers': {'Build it?': 'Yes, build'}}}) + '\n'
+    + ''.join(said('user', t, at % 4, origin=None, **k) for t, k in (
+        ('[Request interrupted by user]', {}), ('<bash-input>ls</bash-input>', {}), ('<bash-stdout>x</bash-stdout>', {}), ('SUMMARY', {'isCompactSummary': True})))
+    + ''.join(said('assistant', f'progress {i}', at % 5) for i in range(60)))
+sec = section(wstate(root, repo)[1], 'waiting'); late = wstate(root, repo, 'late', 'bakeoff')[1]
+expect('W8 a queued message and a picked answer count, system text does not', 'late: 2 message(s)' in sec, sec)
+expect('W8 both print, and survive 60 progress messages', 'QUEUED words' in late and 'Build it?' in late and 'Yes, build' in late
+       and not any(x in late for x in ('QUEUED PEER', 'interrupted', 'bash-', 'SUMMARY')), late[:600])
+expect('W8 says what it left out', 'left out' in late and 'progress 30' not in late, late[:600])
+shutil.rmtree(root)
+
+# W9. The row's owner is at work, though another session wrote the stamp.
+root, repo = wsetup(wrow('pilot', 'main-1', 'repo').replace('    asked', '    owner: bake\n    asked'))
+transcript(root, 'main-1', TALK, folder='-repo', cwd=repo)
+live(root, 'worker', f'{repo}/.claude/worktrees/bake')
+sec = section(wstate(root, repo)[1], 'waiting')
+expect('W9 live owner means running', 'session: running' in sec, sec)
+expect('W9 owner named', 'owner: bake' in sec, sec)
+shutil.rmtree(root)
+
+# W10. `claude --worktree` files an agent's transcript under the main folder: a newer main-folder
+#      session there doesn't hide it, a newer one of the same worktree does.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake'))
+transcript(root, 'old-1', TALK, folder='-repo'); os.utime(f'{root}/claude/projects/-repo/old-1.jsonl', (1, 1))
+transcript(root, 'mainer', TALK, folder='-repo', cwd=repo)
+expect('W10 main-folder session does not hide it', 'reopen: agent-spawn resume bake' in section(wstate(root, repo)[1], 'waiting'), '')
+import re
+wt_dir = re.sub('[^A-Za-z0-9]', '-', f'{repo}/.claude/worktrees/bake')
+transcript(root, 'newer', TALK, folder=wt_dir)
+expect('W10 newer conversation in the worktree\'s own folder does', 'reopen:' not in section(wstate(root, repo)[1], 'waiting'), '')
+shutil.rmtree(root)
+
+# W11. A board is data: it can't point at another project's conversation, nor put shell text in a command.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake') + wrow('x;touch pwned', 'old-2', 'bake; rm x'))
+transcript(root, 'old-1', TALK, cwd='/Users/x/other-project'); transcript(root, 'old-2', TALK)
+sec = section(wstate(root, repo)[1], 'waiting')
+expect('W11 other project: as if absent', 'no transcript here' in sec[sec.index('bakeoff'):] and wstate(root, repo, 'late', 'bakeoff')[0] == 1, sec)
+expect('W11 no raw shell text in a command', 'resume bake; rm' not in sec and 'late x;touch' not in sec, sec)
 shutil.rmtree(root)
 
 # W7. Nothing stamped: the section says none, so boards from before this read as they did.

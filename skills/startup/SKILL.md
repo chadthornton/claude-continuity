@@ -35,7 +35,7 @@ If the SessionStart context contains a **CONTINUITY NOT LANDED** notice, relay i
 
 A feature carries `owner: <worktree-name>` when its chain of steps was relayed to another agent. This checkout's name is the `checkout:` value from Step 1.
 
-- **`owner` set and different from this checkout's name, but the feature is in the `waiting` section and its `session:` is not `running`** → that agent stopped on a question for the user and is gone, so nobody holds the feature. Don't call it owned and don't skip it: Step 3b offers it.
+- **`owner` set and different from this checkout's name, but the feature is in the `waiting` section with `session: ended`** → that agent stopped on a question for the user and is gone, so nobody holds the feature. Don't call it owned and don't skip it: Step 3b offers it. Any other `session:` value leaves it owned, by the next rule; Step 3b still shows the question.
 - **`owner` set and different from this checkout's name** (otherwise) → the chain belongs to another agent. Open the output with one line: `{feature} is owned by {owner} — {in_progress}. Not resuming it here; say "take over {feature}" if that agent is gone.` Skip Fast Resume and Resumed Session for that feature and run the **Next Session Flow**, marking its dashboard row and option `(owned by {owner})`.
 - **`owner` equal to this checkout's name, with work left** (the feature has `in_progress` or a handoff) → this checkout was handed that feature, usually by a relay that started it with `/startup`. Go straight to the **Fast Resume Flow** for it, whatever `last_session` says, and ignore features owned by other checkouts. If this checkout owns several such features, resume the one with the most recent `mandate` date and mark the others `(yours, waiting)` in one line. An owned feature with no `in_progress` and no handoff is finished work: continue normally.
 - **`owner` absent** → continue normally.
@@ -76,7 +76,7 @@ Determine which of three modes applies. This shapes the entire flow.
 
 **Compute the mode from signals (check in this order):**
 
-An `in_progress` feature owned by another checkout (Step 1b), or carrying a mandate the user answered **Not now** or **Drop it** to (Step 1c), counts as not set here.
+An `in_progress` feature owned by another checkout (Step 1b), or carrying a mandate the user answered **Not now** or **Drop it** to (Step 1c), counts as not set here. So does one in the `waiting` section, whoever owns it: its next step is the user's, so Step 3b handles it and not a resume.
 
 1. If `in_progress` is set AND `last_session.date` is today or yesterday AND (that feature's handoff exists OR uncommitted changes) → **fast resume**
 2. If `in_progress` is set, OR (uncommitted changes exist AND last session < 3 days ago) → **resumed session**
@@ -198,24 +198,29 @@ If there is a `workflows` section in the YAML, render a second table:
   └────────────────────┴─────────────┴────────────────────────┘
 ```
 
+In a Resumed Session flow, which shows no dashboard, add one line when `waiting` isn't `(none)`: `Also waiting on you: {features}. Say "board" to answer.`
+
 #### Step 3b: Waiting On You
 
-The `waiting` section lists features where a past session stopped on a question for the user. If it is `(none)`, skip this step. Otherwise print a block **above** the table, in the same order:
+The `waiting` section lists features where a past session stopped on a question for the user. If it is `(none)`, skip this step. Otherwise print a block **above** the table, features in the section's order, then the table, then ask:
 
 > **Waiting on you**
-> **{feature}** ({N} days): {each `asks:` question, in full, without the `decision:` prefix; for `approval`, "Approve: {step}"}
-> *+{n} more features stop on a step that needs you*
+> **{feature}** ({N} days)
+> 1. {each `asks:` question, in full, without the `decision:` prefix; for `approval`, "Approve: {step}"}
+>
+> *+{n} more features stop on a step that needs you* (from the section's last line; omit when it has none)
 
-- `session: running` → add `Open now: {name and folder}.` The question is answered there; a resumed copy would split the conversation. Don't offer this feature below.
+- `session: running` → add `Open now: {name and folder}.` Someone is at work on it there, and the question is answered there; a resumed copy would split the conversation. Don't offer this feature below.
 - `late:` → the user said more after that save, so the board's question may be out of date. Run `continuity-state late {feature}` before printing the block, and print the question as that exchange left it, with `(updated from the conversation)`.
+- `owner:` is another checkout and `session:` is `no transcript here` or `unknown` → add `Held by {owner}; can't tell from here whether it is still working.` Say the same in the **Answer here** option, since answering takes the feature over.
 
 Then ask with AskUserQuestion. With one feature to offer: **"{feature}: answer now?"** Options: **Answer here** / **Reopen the conversation** (only when the feature has a `reopen:` line) / **Not now**. With two or three: first **"Which do you want to pick up?"**, one option per feature plus **Not now**, then the first question for the one picked.
 
 - **Answer here** (the default) →
   1. Read `continuity-state show decisions/{feature}.md` and give the recommendation and the argument so far in two or three lines. Ask all of the feature's questions together, each with its real choices and the recommended one first.
-  2. Record the answers before any work starts. Sync `.continuity/` first, the way /save's Step 0 does. In the decisions file, move each answered item to "Decided" with the reason, including anything learned from `late`. On the board, mark a step that was only the decision `done: true`; on a step that is itself the work, remove its `gate` and leave it open. If the answer is no, rewrite the steps it rules out. Set `owner` to this checkout's name if the feature had another owner, and set `last_session` (date, summary, feature).
-  3. Run `<this skill's base directory>/../wrap-up/continuity-save -m "continuity: {feature} answered"`. Report a first line that doesn't start with `SAVED`.
-  4. Compose the Step 6 brief for this feature and start on its next open step.
+  2. Record the answers before any work starts. Sync `.continuity/` first, the way /save's Step 0 does. In the decisions file, move each answered item to "Decided" with the reason, including anything learned from `late`. On the board, mark a step that was only the decision `done: true`; on a step that is itself the work, remove its `gate` and leave it open. Rewrite any later step the answer changes or rules out, so it can be acted on cold, and update `next`. Set `owner` to this checkout's name if the feature had another owner, and set `last_session` (date, summary, feature).
+  3. Run `<this skill's base directory>/../wrap-up/continuity-save -m "continuity: {feature} answered"`. On `CONFLICT`, another session changed the board first: say so, show what is there now, and stop. On `SAVED LOCALLY` or `SAVED ON BRANCH ONLY`, go on, with one line in the brief: `Answered in this checkout only — other checkouts still see the question until continuity reaches origin/{default}.`
+  4. Compose the Step 6 brief for this feature without asking for a mode, skip Step 4's question, and start on its next open step. If that step has a gate, ask instead.
 - **Reopen the conversation** → run the command on the `reopen:` line and report its `Open it:` line. This session is then finished with the feature. Reopening loads that whole conversation again, so it suits a user who wants to keep discussing, not one who is ready to answer.
 - **Not now** → carry on with the flow. The question stays on the board.
 

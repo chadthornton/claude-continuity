@@ -495,5 +495,28 @@ rc, out = ssave(wt, 'sess-1')
 expect('36 unreadable steps: no stamp, nothing else changed', rc == 0 and remote_file(clone, BOARD) == odd.strip(), out)
 shutil.rmtree(root)
 
+# 37. A board with no newline at its end is stamped like any other.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED).rstrip('\n'))
+rc, out = ssave(wt, 'sess-1')
+expect('37 no final newline, still stamped', rc == 0 and len(asked(remote_file(clone, BOARD))) == 1, out)
+shutil.rmtree(root)
+
+# 38. A session that changes another feature's question is the one that asked it; one that
+#     answers it clears the stamp. last_session names neither.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED)); ssave(wt, 'sess-1')
+b = open(f'{wt}/{BOARD}').read()
+write(f'{wt}/{BOARD}', b.replace('build it?', 'build it in Rust?', 1).replace('feature: pilot', 'feature: other').replace('"asks"', '"s2"'))
+rc, out = ssave(wt, 'sess-2')
+row = remote_file(clone, BOARD).split('  other:')[0]
+expect('38 changed question carries the session that changed it', rc == 0 and 'Rust' in row and 'sess-2' in row and 'sess-1' not in row, row)
+b = open(f'{wt}/{BOARD}').read()
+write(f'{wt}/{BOARD}', b.replace('      - { step: "Decide", gate: "decision: build it in Rust?", done: false }\n', OPEN).replace('"s2"', '"s3"'))
+rc, out = ssave(wt, 'sess-3')
+row = remote_file(clone, BOARD).split('  other:')[0]
+expect('38 answered elsewhere: cleared', rc == 0 and 'Build it' in row and 'asked:' not in row, row)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)
