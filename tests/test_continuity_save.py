@@ -2,7 +2,7 @@
 
 Run: python3 tests/test_continuity_save.py   (GIT=/usr/bin/git to pin a git)
 """
-import os, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAVE = os.path.join(ROOT, 'skills', 'wrap-up', 'continuity-save')
@@ -400,6 +400,99 @@ os.makedirs(f'{wt}/sub')
 rel = os.path.relpath(os.path.realpath(SAVE), os.path.realpath(f'{wt}/sub'))
 r = subprocess.run([rel, '-m', 'continuity: t'], cwd=os.path.realpath(f'{wt}/sub'), env=ENV, capture_output=True, text=True)
 expect('28 relative path from a subfolder: kinds added', 'inferred kind' in r.stdout, r.stdout + r.stderr)
+shutil.rmtree(root)
+
+# 29-36. The `asked` stamp: a save that leaves a feature waiting on the user records which
+#        session asked, so /startup can lead back to it.
+def board(summary='base', steps='', feature='pilot', extra='', push='true'):
+    return (f'settings:\n  push_to_default_branch: {push}\nfeatures:\n  pilot:\n    status: building\n    kind: feature\n{extra}'
+            f'    next_steps:\n{steps}  other:\n    status: building\n    kind: feature\n    next_steps:\n{GATED}'
+            f'last_session:\n  date: 2026-12-20\n  feature: {feature}\n  summary: "{summary}"\n')
+
+
+GATED = '      - { step: "Decide", gate: "decision: build it?", done: false }\n'
+OPEN = '      - { step: "Build it", done: false }\n'
+BOARD = '.continuity/feature-status.yml'
+
+
+def ssave(cwd, sid, *args):
+    env = dict(ENV); env.pop('CLAUDE_CODE_SESSION_ID', None)
+    if sid: env['CLAUDE_CODE_SESSION_ID'] = sid
+    r = subprocess.run([SAVE, '-m', 'continuity: t', *args], cwd=cwd, env=env, capture_output=True, text=True)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def asked(text):
+    return [l.strip() for l in text.splitlines() if l.strip().startswith('asked:')]
+
+
+def board_setup(**kw):
+    root, remote, clone, wt = setup()
+    write(f'{clone}/{BOARD}', board(**kw)); git(clone, 'commit', '-qam', 'board'); git(clone, 'push', '-q', 'origin', 'master')
+    git(wt, 'merge', '-q', 'origin/master')
+    return root, remote, clone, wt
+
+
+# 29. Gated next step: session, checkout and time land with the save, on that row only.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED))
+rc, out = ssave(wt, 'sess-1')
+got = asked(remote_file(clone, BOARD))
+expect('29 stamped and landed', rc == 0 and len(got) == 1 and re.fullmatch(
+    r'asked: \{session: "sess-1", checkout: "wt", saved: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\}', got[0]), (out, got))
+expect('29 status line is still first', out.startswith('SAVED:'), out)
+# 30. The same session saves something else without touching last_session: the stamp stands.
+write(f'{wt}/.continuity/decisions/x.md', '# x\n')
+rc, out = ssave(wt, 'sess-2')
+expect('30 a save that is not this feature\'s session save leaves the stamp', asked(remote_file(clone, BOARD)) == got, out)
+# 31. Answered: the next step is open work, so the stamp goes.
+write(f'{wt}/{BOARD}', open(f'{wt}/{BOARD}').read().replace(GATED, OPEN, 1).replace('"asks"', '"answered"'))
+rc, out = ssave(wt, 'sess-2')
+expect('31 cleared when no longer waiting', rc == 0 and 'answered' in remote_file(clone, BOARD) and asked(remote_file(clone, BOARD)) == [], remote_file(clone, BOARD))
+shutil.rmtree(root)
+
+# 32. Outside a Claude session there is nothing to lead back to: no stamp, and the save works.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED))
+rc, out = ssave(wt, None)
+expect('32 no session id, no stamp', rc == 0 and 'asks' in remote_file(clone, BOARD) and asked(remote_file(clone, BOARD)) == [], out)
+shutil.rmtree(root)
+
+# 33. A board taken over from origin carries another session's last_session: not ours to stamp.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{clone}/{BOARD}', board('peer asks', GATED)); git(clone, 'commit', '-qam', 'peer'); git(clone, 'push', '-q', 'origin', 'master')
+git(wt, 'fetch', '-q', 'origin'); git(wt, 'restore', '--source=origin/master', '--staged', '--worktree', '--', '.continuity')
+write(f'{wt}/.continuity/decisions/y.md', '# y\n')
+rc, out = ssave(wt, 'sess-9')
+expect('33 another session\'s question is not stamped as ours', rc == 0 and asked(remote_file(clone, BOARD)) == [], out)
+shutil.rmtree(root)
+
+# 34. --resolve after a conflict still records the session (the hand-merged row would lose it).
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{clone}/{BOARD}', board('peer', OPEN, feature='other')); git(clone, 'commit', '-qam', 'peer'); git(clone, 'push', '-q', 'origin', 'master')
+write(f'{wt}/{BOARD}', board('asks', GATED))
+rc, out = ssave(wt, 'sess-1')
+expect('34 conflicts first', rc == 2, out)
+git(wt, 'restore', '--source=origin/master', '--staged', '--worktree', '--', '.continuity')
+write(f'{wt}/{BOARD}', board('asks', GATED))
+rc, out = ssave(wt, 'sess-1', '--resolve')
+expect('34 resolved board is stamped', rc == 0 and len(asked(remote_file(clone, BOARD))) == 1, (out, remote_file(clone, BOARD)))
+shutil.rmtree(root)
+
+# 35. A commit that fails leaves no stamp behind.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED))
+hook = os.path.join(clone, '.git', 'hooks', 'pre-commit'); write(hook, '#!/bin/sh\nexit 1\n'); os.chmod(hook, 0o755)
+rc, out = ssave(wt, 'sess-1')
+expect('35 failed commit, board as the session left it', rc == 3 and open(f'{wt}/{BOARD}').read() == board('asks', GATED), out)
+shutil.rmtree(root)
+
+# 36. A board this can't follow is saved as it is.
+root, remote, clone, wt = board_setup(steps=OPEN)
+odd = board('asks', '      - { step: "Decide, gate: approval, done: false }\n')
+write(f'{wt}/{BOARD}', odd)
+rc, out = ssave(wt, 'sess-1')
+expect('36 unreadable steps: no stamp, nothing else changed', rc == 0 and remote_file(clone, BOARD) == odd.strip(), out)
 shutil.rmtree(root)
 
 print('\nFAILED:', fails if fails else 'none')

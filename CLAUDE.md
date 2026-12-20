@@ -26,12 +26,12 @@ Claude Code plugin for lightweight cross-session continuity. Maintains feature s
 - `hooks/pre-compact.sh` — backs up transcript JSONL before compaction
 - `hooks/context-pressure.sh` — one notice at 60% of the context window (again only after a compaction), sending the agent to /close-up-shop (or /save + /relay); reads `~/.claude/state/continuity-context/<session_id>.json`, which a status line command writes (hooks get no context figures)
 - `skills/startup/SKILL.md` — session triage: dashboard + mode/area pick + focused brief
-- `skills/startup/continuity-state` — all state startup reads in one allowlistable call; `show <path>` reads a .continuity file from the same source; a board over 16 KB is summarised and `row <name>` / `gotchas` read the rest
+- `skills/startup/continuity-state` — all state startup reads in one allowlistable call; `show <path>` reads a .continuity file from the same source; a board over 16 KB is summarised and `row <name>` / `gotchas` read the rest; its `waiting` section pairs each stamped question with the session that asked it (running, ended, reopenable), and `late <name>` prints what was said there after its last save
 - `skills/save/SKILL.md` — `/save`: update status + decisions + handoff, then continuity-save; any time, never implies the session ended (`/save quick` = checkpoint)
 - `skills/relay/SKILL.md` — `/relay`: mandate, relay to new agents, worktree sweep; the closing half (`/close-up-shop` runs `/save` then this)
 - `skills/relay/continuity-relay` — names, owners, `continuity-save --land`, then `agent-spawn <name> --prompt "/startup"`; takes back owners that didn't start
 - `skills/wrap-up/SKILL.md` — alias for `/save`; the folder keeps `continuity-save` and `worktree-sweep`, which every caller uses by this path
-- `skills/wrap-up/continuity-save` — commits only `.continuity/`; opt-in (or `--land`) lands it on origin/<default> without shipping code; first gives kindless rows an inferred `kind` via continuity-kind-backfill (best-effort, not under --resolve)
+- `skills/wrap-up/continuity-save` — commits only `.continuity/`; opt-in (or `--land`) lands it on origin/<default> without shipping code; first gives kindless rows an inferred `kind` via continuity-kind-backfill (best-effort, not under --resolve) and keeps the `asked` stamp on the saved feature while its next step is gated
 - `skills/away/` — `/away`: hand this session's task to a cloud session (`away launch|park|land` script)
 - `skills/back/SKILL.md` — `/back`: park the cloud session, fast-forward its commits, brief
 - `commands/continuity-init.md` — scaffold `.continuity/` in a new project

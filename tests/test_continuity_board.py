@@ -79,5 +79,32 @@ rc, out = cb('cb_facts', BOARD.replace('    status: parked\n', '    status: park
 rows = {l.split('\t')[2]: l.split('\t')[4] for l in out.splitlines() if l.startswith('row\t')}
 expect('K1 kind read per row', rows.get('beta') == 'milestone' and rows.get('gamma') == 'scaling' and rows.get('alpha') == '', rows)
 
+# W. What a row waits on: the gated steps that come before any ungated open one, and the
+#    `asked` stamp that says which session put them to the user.
+W = """features:
+  two-questions:
+    asked: {session: "5a24-x", checkout: "bake: off", saved: 2026-12-20T14:27:42Z}
+    next_steps:
+      - { step: "Bake-off", done: true }
+      - { step: "Decide", gate: "decision: build the pilot, or stop?", done: false }
+      - { step: "Size", gate: "decision: use their count?", done: false }
+      - { step: "Build", done: false }
+      - { step: "Seed prod", gate: approval, done: false }
+  work-first:
+    next_steps:
+      - { step: "Build", done: false }
+      - { step: "Ship", gate: approval, done: false }
+  plain-steps:
+    next_steps:
+      - "Write it"
+      - { step: "Ship", gate: approval, done: false }
+"""
+out = subprocess.run(['bash', '-c', f'. {ROOT}/lib/continuity-board.sh; cb_facts'], input=W, capture_output=True, text=True).stdout
+asks = [l.split('\t')[2:] for l in out.splitlines() if l.startswith('ask\t')]
+expect('W1 only the gated steps before the first ungated one are asks', asks == [
+    ['two-questions', 'Decide', 'decision: build the pilot, or stop?'], ['two-questions', 'Size', 'decision: use their count?']], asks)
+stamp = [l.split('\t')[1:] for l in out.splitlines() if l.startswith('asked\t')]
+expect('W2 the stamp reads back', stamp == [['features', 'two-questions', '5a24-x', 'bake: off', '2026-12-20T14:27:42Z']], stamp)
+
 print(f'\n{len(fails)} failed' if fails else '\nall passed')
 sys.exit(1 if fails else 0)

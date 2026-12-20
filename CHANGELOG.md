@@ -3,7 +3,16 @@
 ## [Unreleased]
 
 ### Added
+- `/startup` opens with a "Waiting on you" block: the questions past sessions stopped on, with **Answer here**, **Reopen the conversation** (through `agent-spawn resume`, only when it would bring back that conversation) or **Not now**. It works on boards over 16 KB, where gates were invisible. Why: example-app's bake-off stopped on two decisions, and nothing led back to them.
+- `continuity-state late <feature>`: what you and Claude said after that session's last save, read from its transcript. Why: the bake-off's board was five days behind the conversation; catching up on return costs nothing, where a reminder to save on every message would have added commits.
+- `asked: {session, checkout, saved}`: continuity-save stamps the feature it just saved while its next step is gated, and clears it after.
 - `continuity-release` keeps the public copy current: with repo-publish installed it refuses up front unless repo-publish's dry run of origin/main is clean, then syncs the release tag (`--ref v<version> --sync`) right after the push and before going live; a failed sync exits 3 (`NOT PUBLISHED`, with the retry command) and leaves the release in place. A checkout of claude-continuity-dev requires repo-publish. Why: the public github.com/chadthornton/claude-continuity is now a stripped, scanned copy of the private claude-continuity-dev.
+
+### Changed
+- `/save` writes a gate's question so it can be answered cold, with a recommendation, and keeps the argument so far in the decisions file. "Park this" and "I'll pick this up another day" run it.
+
+### Fixed
+- `/startup` skipped a feature as owned by another agent even when that agent had stopped on a question and its session had ended.
 
 ## [0.18.0] - 2026-12-08
 

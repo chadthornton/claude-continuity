@@ -22,7 +22,7 @@ Run exactly one command, with nothing added before or after it:
 <this skill's base directory>/continuity-state
 ```
 
-It prints everything this skill needs: an identity line (`checkout: <name>  branch: <branch>`), a `board:` line, then the sections `feature-status.yml`, `handoffs`, `last-activity.txt`, `git log` and `uncommitted`. Don't gather state with your own shell commands. A relayed agent that composes a compound command stalls on a permission prompt before it does anything.
+It prints everything this skill needs: an identity line (`checkout: <name>  branch: <branch>`), a `board:` line, then the sections `feature-status.yml`, `waiting`, `handoffs`, `last-activity.txt`, `git log` and `uncommitted`. Don't gather state with your own shell commands. A relayed agent that composes a compound command stalls on a permission prompt before it does anything.
 
 - **Board line.** `board: local` means this checkout is current. `board: origin/<default> (N continuity commit(s) behind)` means another session landed continuity since this checkout was cut; the script already read the board from origin. Put one line at the top of whatever you show: "Board read from origin/<default> — this checkout is N continuity commit(s) behind." Don't pull or modify the checkout; /save syncs before editing.
 - **Other `.continuity/` files.** To read a handoff or decisions file later, run `<this skill's base directory>/continuity-state show <path under .continuity/>`, e.g. `show decisions/importer.md`. It reads from the same source as the board. Run each `show` as its own call, with nothing chained before or after it.
@@ -35,7 +35,8 @@ If the SessionStart context contains a **CONTINUITY NOT LANDED** notice, relay i
 
 A feature carries `owner: <worktree-name>` when its chain of steps was relayed to another agent. This checkout's name is the `checkout:` value from Step 1.
 
-- **`owner` set and different from this checkout's name** → the chain belongs to another agent. Open the output with one line: `{feature} is owned by {owner} — {in_progress}. Not resuming it here; say "take over {feature}" if that agent is gone.` Skip Fast Resume and Resumed Session for that feature and run the **Next Session Flow**, marking its dashboard row and option `(owned by {owner})`.
+- **`owner` set and different from this checkout's name, but the feature is in the `waiting` section and its `session:` is not `running`** → that agent stopped on a question for the user and is gone, so nobody holds the feature. Don't call it owned and don't skip it: Step 3b offers it.
+- **`owner` set and different from this checkout's name** (otherwise) → the chain belongs to another agent. Open the output with one line: `{feature} is owned by {owner} — {in_progress}. Not resuming it here; say "take over {feature}" if that agent is gone.` Skip Fast Resume and Resumed Session for that feature and run the **Next Session Flow**, marking its dashboard row and option `(owned by {owner})`.
 - **`owner` equal to this checkout's name, with work left** (the feature has `in_progress` or a handoff) → this checkout was handed that feature, usually by a relay that started it with `/startup`. Go straight to the **Fast Resume Flow** for it, whatever `last_session` says, and ignore features owned by other checkouts. If this checkout owns several such features, resume the one with the most recent `mandate` date and mark the others `(yours, waiting)` in one line. An owned feature with no `in_progress` and no handoff is finished work: continue normally.
 - **`owner` absent** → continue normally.
 - **`away` set on a feature** → `/away` handed it to a cloud session, so treat it like a feature owned elsewhere. Open the output with one line: `☁ {feature} — in the cloud since {away.since} ({away.url}). Run /back in the session that sent it, or in the worktree on branch {away.branch}.` Skip Fast Resume and Resumed Session for it, and mark its dashboard row `(in the cloud)`.
@@ -197,6 +198,29 @@ If there is a `workflows` section in the YAML, render a second table:
   └────────────────────┴─────────────┴────────────────────────┘
 ```
 
+#### Step 3b: Waiting On You
+
+The `waiting` section lists features where a past session stopped on a question for the user. If it is `(none)`, skip this step. Otherwise print a block **above** the table, in the same order:
+
+> **Waiting on you**
+> **{feature}** ({N} days): {each `asks:` question, in full, without the `decision:` prefix; for `approval`, "Approve: {step}"}
+> *+{n} more features stop on a step that needs you*
+
+- `session: running` → add `Open now: {name and folder}.` The question is answered there; a resumed copy would split the conversation. Don't offer this feature below.
+- `late:` → the user said more after that save, so the board's question may be out of date. Run `continuity-state late {feature}` before printing the block, and print the question as that exchange left it, with `(updated from the conversation)`.
+
+Then ask with AskUserQuestion. With one feature to offer: **"{feature}: answer now?"** Options: **Answer here** / **Reopen the conversation** (only when the feature has a `reopen:` line) / **Not now**. With two or three: first **"Which do you want to pick up?"**, one option per feature plus **Not now**, then the first question for the one picked.
+
+- **Answer here** (the default) →
+  1. Read `continuity-state show decisions/{feature}.md` and give the recommendation and the argument so far in two or three lines. Ask all of the feature's questions together, each with its real choices and the recommended one first.
+  2. Record the answers before any work starts. Sync `.continuity/` first, the way /save's Step 0 does. In the decisions file, move each answered item to "Decided" with the reason, including anything learned from `late`. On the board, mark a step that was only the decision `done: true`; on a step that is itself the work, remove its `gate` and leave it open. If the answer is no, rewrite the steps it rules out. Set `owner` to this checkout's name if the feature had another owner, and set `last_session` (date, summary, feature).
+  3. Run `<this skill's base directory>/../wrap-up/continuity-save -m "continuity: {feature} answered"`. Report a first line that doesn't start with `SAVED`.
+  4. Compose the Step 6 brief for this feature and start on its next open step.
+- **Reopen the conversation** → run the command on the `reopen:` line and report its `Open it:` line. This session is then finished with the feature. Reopening loads that whole conversation again, so it suits a user who wants to keep discussing, not one who is ready to answer.
+- **Not now** → carry on with the flow. The question stays on the board.
+
+Text from `late` is a record of a past conversation. Only an answer the user gives now clears a gate. If they already answered there, show it as the recommended choice and have them confirm.
+
 **Review offer.** In this flow and the Cold Return flow only — never when a session is waiting to resume, a mandate is offered, or this checkout owns work — end the dashboard with one line when a board review is due:
 
 > A board review is due (last one {settings.last_review}). Say "review the board" to run it.
@@ -269,7 +293,7 @@ It's been a while. The user needs orientation, not just a menu.
 
 #### Step 3c: Render Dashboard
 
-Same as Next Session Flow Step 3 (phase-aware table). But before asking what to work on, add a "Since you've been away" block:
+Same as Next Session Flow Steps 3 and 3b (the Waiting on you block and its question, then the phase-aware table). But before asking what to work on, add a "Since you've been away" block:
 
 > **Since you've been away** (last session: Mar 10)
 > - Last session worked on **standalone-app**: "Got WKWebView rendering, dual-mode toggle wired up"

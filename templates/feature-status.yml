@@ -12,6 +12,12 @@ features:
     #   - step: "Do the second thing"
     #     done: false
 
+  # A step that needs the user carries a gate: `gate: approval`, or
+  # `gate: "decision: <a question they can answer cold, with your recommendation>"`.
+  # While the next open step is gated, continuity-save keeps a stamp on the row,
+  #   asked: {session: "<id>", checkout: "<name>", saved: <UTC time>}
+  # and /startup shows the question. Don't write the stamp by hand.
+
   # A milestone is a row that owns claims, not work: sentences that must be
   # true together by some event (a launch, a cutover, a guest arriving). The
   # work that makes a claim true stays in its own feature's next_steps.

@@ -213,7 +213,7 @@ plain = tempfile.mkdtemp()
 SMALL = big_board(pad=2)
 write(f'{plain}/.continuity/feature-status.yml', SMALL)
 rc, out = state(plain)
-expect('S13 small board verbatim', '--- feature-status.yml\n' + SMALL + '--- handoffs\n' in out and 'SUMMARISED' not in out, out[:300])
+expect('S13 small board verbatim', '--- feature-status.yml\n' + SMALL + '--- waiting\n' in out and 'SUMMARISED' not in out, out[:300])
 shutil.rmtree(plain)
 
 # S14. A stale checkout summarises origin's board, and `row` reads the same source.
@@ -274,6 +274,118 @@ expect('S18 areas and open question kept', 'name: Core' in sec and 'What is the 
 expect('S18 initiative area, size, aspiration, inferred kept',
        all(x in sec for x in ('area: Core', 'size: L', 'aspiration: "Alpha does its job."', 'inferred: [size]')), sec[:1200])
 shutil.rmtree(plain)
+
+# W. The waiting section: questions a past session left for the user, whether that session can
+#    be reopened, and what the user said in it after its last save.
+import json
+SAVED = '2026-12-20T14:27:42Z'
+ASK = '      - { step: "Decide", gate: "decision: build the pilot?", done: false }\n      - { step: "Size", gate: "decision: their count?", done: false }\n      - { step: "Build", done: false }\n'
+
+
+def wrow(name, sid, checkout, saved=SAVED, steps=ASK):
+    return f'  {name}:\n    status: building\n    next_steps:\n{steps}    asked: {{session: "{sid}", checkout: "{checkout}", saved: {saved}}}\n'
+
+
+def said(kind, text, at, **kw):
+    r = {'type': kind, 'timestamp': at, 'message': {'role': kind, 'content': [{'type': 'text', 'text': text}]}, **kw}
+    if kind == 'user': r.setdefault('origin', {'kind': 'human'})
+    return json.dumps(r) + '\n'
+
+
+def wsetup(rows, filler=''):
+    """A repo whose agent worktree `bake` holds an ended session, plus a Claude config dir and an agent-spawn."""
+    root = os.path.realpath(tempfile.mkdtemp()); repo = f'{root}/repo'; os.makedirs(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    write(f'{repo}/.continuity/feature-status.yml', 'features:\n' + rows + filler)
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'init')
+    git(repo, 'worktree', 'add', '-q', '-b', 'bake', f'{repo}/.claude/worktrees/bake')
+    write(f'{root}/bin/agent-spawn', '#!/bin/sh\nexit 0\n'); os.chmod(f'{root}/bin/agent-spawn', 0o755)
+    os.makedirs(f'{root}/claude/sessions')
+    return root, repo
+
+
+def wstate(root, cwd, *args, sid='me', path=None):
+    env = dict(ENV, CLAUDE_CONFIG_DIR=f'{root}/claude', CLAUDE_CODE_SESSION_ID=sid, PATH=path or f'{root}/bin:' + ENV['PATH'])
+    r = subprocess.run([STATE, *args], cwd=cwd, env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+
+def transcript(root, sid, text, folder='-repo-bake'):
+    write(f'{root}/claude/projects/{folder}/{sid}.jsonl', text)
+
+
+def live(root, sid, cwd, pid=None, start=None):
+    pid = pid or os.getpid()
+    start = start or subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], env=dict(os.environ, TZ='UTC', LC_ALL='C'), capture_output=True, text=True).stdout.strip()
+    write(f'{root}/claude/sessions/{pid}.json', json.dumps({'sessionId': sid, 'pid': pid, 'procStart': start, 'cwd': cwd, 'kind': 'interactive', 'name': 'bake 12-14'}))
+
+
+TALK = (said('user', 'before the save', '2026-12-20T14:00:00.000Z')
+        + said('assistant', 'Saved. Build the pilot?', '2026-12-20T14:27:50.000Z')
+        + said('user', 'too many for Tokyo', '2026-12-20T15:00:00.000Z')
+        + said('user', 'SKILL TEXT', '2026-12-20T15:00:01.000Z', isMeta=True, origin=None)
+        + said('user', 'PEER ASKS', '2026-12-20T15:00:02.000Z', isMeta=True, origin={'kind': 'peer'})
+        + said('user', '<task-notification>x</task-notification>', '2026-12-20T15:00:03.000Z', origin={'kind': 'task-notification'})
+        + said('user', 'SIDE', '2026-12-20T15:00:04.000Z', isSidechain=True)
+        + said('assistant', 'Agreed: 29.', '2026-12-20T15:01:00.000Z')
+        + said('user', 'use their count', '2026-12-20T15:02:00.000Z'))
+
+# W1. Ended session in a worktree: both questions, how to reopen, and the two late messages.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake'))
+transcript(root, 'old-1', TALK)
+rc, out = wstate(root, repo); sec = section(out, 'waiting')
+expect('W1 both questions', rc == 0 and 'bakeoff' in sec and 'build the pilot?' in sec and 'their count?' in sec, out)
+expect('W1 ungated step is not a question', 'Build\n' not in sec and '"Build"' not in sec, sec)
+expect('W1 ended, reopenable', 'session: ended' in sec and 'reopen: agent-spawn resume bake' in sec, sec)
+expect('W1 counts only what the user typed after the save', 'late: 2 message(s)' in sec, sec)
+rc, late = wstate(root, repo, 'late', 'bakeoff')
+expect('W1 late prints that exchange only', rc == 0 and 'too many for Tokyo' in late and 'Agreed: 29.' in late and 'use their count' in late
+       and not any(x in late for x in ('before the save', 'SKILL TEXT', 'PEER ASKS', 'task-notification', 'SIDE')), late)
+# W2. A newer conversation in that worktree: agent-spawn would open that one, so no offer.
+transcript(root, 'newer', said('user', 'x', '2026-12-21T00:00:00.000Z')); os.utime(f'{root}/claude/projects/-repo-bake/old-1.jsonl', (1, 1))
+rc, out = wstate(root, repo); sec = section(out, 'waiting')
+expect('W2 no reopen when another conversation is newest', 'session: ended' in sec and 'reopen:' not in sec, sec)
+shutil.rmtree(root)
+
+# W3. Still open: say where, offer no second copy. A reused pid doesn't count as open.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake')); transcript(root, 'old-1', TALK)
+live(root, 'old-1', f'{repo}/.claude/worktrees/bake')
+rc, out = wstate(root, repo); sec = section(out, 'waiting')
+expect('W3 running, named', 'session: running' in sec and 'bake 12-14' in sec and 'reopen:' not in sec, sec)
+live(root, 'old-1', f'{repo}/.claude/worktrees/bake', start='Mon Jan  1 00:00:00 2024')
+expect('W3 reused pid is not it', 'session: ended' in section(wstate(root, repo)[1], 'waiting'), '')
+# W4. Another session is at work in that worktree: the row is in hand there. This session itself doesn't count.
+live(root, 'successor', f'{repo}/.claude/worktrees/bake')
+expect('W4 worktree in use', 'session: running' in section(wstate(root, repo)[1], 'waiting'), '')
+expect('W4 not by this very session', 'session: ended' in section(wstate(root, repo, sid='successor')[1], 'waiting'), '')
+shutil.rmtree(root)
+
+# W5. No transcript here (another machine, or cleaned up); and no agent-spawn: never a reopen.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake'))
+sec = section(wstate(root, repo)[1], 'waiting')
+expect('W5 no transcript', 'session: no transcript here' in sec and 'reopen:' not in sec and 'late:' not in sec, sec)
+rc, late = wstate(root, repo, 'late', 'bakeoff')
+expect('W5 late says so', rc == 1 and 'no transcript' in late, late)
+transcript(root, 'old-1', TALK)
+os.remove(f'{root}/bin/agent-spawn')
+sec = section(wstate(root, repo, path=f'{root}/bin:/usr/bin:/bin')[1], 'waiting')
+expect('W5 no agent-spawn, no reopen', 'session: ended' in sec and 'reopen:' not in sec, sec)
+shutil.rmtree(root)
+
+# W6. Three newest shown, the rest counted; a stamp whose gate is gone, or an unstamped gate, is not shown.
+rows = ''.join(wrow(f'f{i}', f's{i}', 'repo', saved=f'2026-12-1{i}T00:00:00Z') for i in (1, 4, 2, 3))
+rows += wrow('done-one', 's9', 'repo', saved='2026-12-19T00:00:00Z', steps='      - { step: "Build", done: false }\n')
+rows += '  unstamped:\n    next_steps:\n' + ASK
+root, repo = wsetup(rows, filler='# ' + 'x' * 20000 + '\n')
+rc, out = wstate(root, repo); sec = section(out, 'waiting')
+names = [l.split()[0] for l in sec.splitlines() if l and not l.startswith(' ')]
+expect('W6 newest three, then a count, on a summarised board', 'SUMMARISED' in out and names[:3] == ['f4', 'f3', 'f2'] and '2 more' in sec and 'f1 ' not in sec and 'done-one' not in sec, sec)
+shutil.rmtree(root)
+
+# W7. Nothing stamped: the section says none, so boards from before this read as they did.
+root, repo = wsetup('  unstamped:\n    next_steps:\n' + ASK)
+expect('W7 none', section(wstate(root, repo)[1], 'waiting') == '(none)', '')
+shutil.rmtree(root)
 
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)

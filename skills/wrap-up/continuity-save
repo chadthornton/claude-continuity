@@ -50,6 +50,7 @@ done
 
 PLUGIN_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"   # before any cd: $0 may be relative
 . "$PLUGIN_ROOT/lib/continuity-commits.sh" || { echo "FAILED: lib/continuity-commits.sh missing"; exit 3; }
+. "$PLUGIN_ROOT/lib/continuity-board.sh" || { echo "FAILED: lib/continuity-board.sh missing"; exit 3; }
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "SKIP: not a git repository"; exit 3; }
 cd "$(git rev-parse --show-toplevel)" || exit 3
@@ -61,7 +62,45 @@ fi
 
 BRANCH=$(git symbolic-ref --short -q HEAD || echo "(detached)")
 
-# 0. Kinds, best-effort: rows with no `kind` get an inferred one (lib/continuity-kind-backfill,
+# 0a. The `asked` stamp, best-effort. When the feature this session just saved waits on the
+#     user (its next open step carries a gate), its row records which session asked, where and
+#     when, so /startup can lead back to it; once the next step is open work the stamp goes.
+#     "This session saved it" means last_session was rewritten: it differs from origin's board
+#     (which a checkout may have just taken over) and, except under --resolve, whose commit
+#     already holds it, from HEAD's. An edit that touches any other line is thrown away.
+BOARD=.continuity/feature-status.yml
+BOARD_BEFORE=""   # the board as the session left it, when the stamp changed it
+last_session_of() { awk '/^last_session:/ { on = 1; print; next } /^[^ #]/ { on = 0 } on'; }
+asked_step() {
+  local feature facts mine dref value="" tmp sid="${CLAUDE_CODE_SESSION_ID:-}" co
+  [ -f "$BOARD" ] || return 0
+  case "$sid" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
+  mine=$(last_session_of < "$BOARD")
+  [ -n "$mine" ] || return 0
+  [ $RESOLVE -eq 1 ] || [ "$mine" != "$(git show "HEAD:$BOARD" 2>/dev/null | last_session_of)" ] || return 0
+  dref=$(cc_default_ref 2>/dev/null) && [ "$mine" = "$(git show "$dref:$BOARD" 2>/dev/null | last_session_of)" ] && return 0
+  feature=$(printf '%s\n' "$mine" | sed -n 's/^  *feature: *//p' | head -1 | sed -e 's/ *#.*$//' -e 's/^["'\'']//' -e 's/["'\''] *$//')
+  [ -n "$feature" ] || return 0
+  facts=$(cb_facts < "$BOARD" | awk -F'\t' -v f="$feature" '$2 == "features" && $3 == f && ($1 == "ask" || $1 == "asked") { print $1 }')
+  co=$(basename "$PWD"); co=${co//\\/}; co=${co//\"/}
+  case "$facts" in
+    ask|ask$'\n'*|*$'\n'ask|*$'\n'ask$'\n'*) value="{session: \"$sid\", checkout: \"$co\", saved: $(date -u +%Y-%m-%dT%H:%M:%SZ)}" ;;
+    asked*) ;;
+    *) return 0 ;;
+  esac
+  tmp=$(mktemp -d 2>/dev/null) && [ -d "$tmp" ] || return 0
+  if cb_set_field "$feature" asked "$value" < "$BOARD" > "$tmp/new" \
+     && ! diff "$BOARD" "$tmp/new" | grep '^[<>]' | grep -qvE '^[<>] +asked:' \
+     && cp "$BOARD" "$tmp/before"; then
+    BOARD_BEFORE="$tmp/before"
+    cat "$tmp/new" > "$BOARD"; rm -f "$tmp/new"
+  else
+    rm -rf "$tmp"
+  fi
+}
+asked_step
+
+# 0b. Kinds, best-effort: rows with no `kind` get an inferred one (lib/continuity-kind-backfill,
 #    which edits only kind:/inferred: lines or nothing), so boards fill in as their own session
 #    saves. Never under --resolve (that lands a hand-merged board as-is), and never on a board
 #    behind origin/<default> (fetched now): its stale rows would conflict with a peer's newer
@@ -93,15 +132,16 @@ kind_step() {
   rm -rf "$kdir"
 }
 kind_step
-trap '[ -n "$KIND_NOTE" ] && echo "$KIND_NOTE"; [ -n "$KIND_BEFORE" ] && rm -f "$KIND_BEFORE"' EXIT
+trap '[ -n "$KIND_NOTE" ] && echo "$KIND_NOTE"; [ -n "$KIND_BEFORE" ] && rm -f "$KIND_BEFORE"; [ -n "$BOARD_BEFORE" ] && rm -rf "$(dirname "$BOARD_BEFORE")"' EXIT
 
 # 1. Commit only .continuity/ — `git commit -- <paths>` leaves anything else
 #    the user has staged exactly as it was.
 git add -A -- .continuity "$CC_EXCL" "$CC_AWAYX"
 if ! git diff --cached --quiet -- .continuity "$CC_EXCL" "$CC_AWAYX"; then
   git commit -q -m "$MSG" -- .continuity "$CC_EXCL" "$CC_AWAYX" || {
-    # take the kind lines back out: a failed save must not leave its own edits behind
+    # take the kind lines and the stamp back out: a failed save must not leave its own edits behind
     if [ -n "$KIND_BEFORE" ] && [ -f "$KIND_BEFORE" ]; then cp "$KIND_BEFORE" .continuity/feature-status.yml; git reset -q -- .continuity/feature-status.yml 2>/dev/null; KIND_NOTE=""; fi
+    if [ -n "$BOARD_BEFORE" ] && [ -f "$BOARD_BEFORE" ]; then cat "$BOARD_BEFORE" > "$BOARD"; git reset -q -- "$BOARD" 2>/dev/null; KIND_NOTE=""; fi
     echo "FAILED: git commit"; exit 3; }
 fi
 

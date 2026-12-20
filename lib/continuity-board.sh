@@ -20,6 +20,10 @@
 #   cb_facts          tab-separated records, one per line:
 #                       row     section name status kind serves open done readable has_next_steps has_steps claims_readable
 #                       gated   section name step gate  (open steps that carry a gate)
+#                       ask     section name step gate  (the gated steps before any ungated open
+#                               one: what the row waits on the user for right now)
+#                       asked   section name session checkout saved   (the `asked:` stamp
+#                               continuity-save writes on a row that waits)
 #                       claim   section name status text evidence waits_on   (status: true|false|unknown)
 #                       pr      section name number     (each "PR #N" a row mentions)
 #                       gotcha  first-line head last-line relearned
@@ -95,7 +99,7 @@ function step_close(   t, st, g, ev, w, isdone) {
   t = S
   gsub(/:[ ]*\047([^\047]|\047\047)*\047/, ": ", t)
   gsub(/"([^"\\]|\\.)*"/, "", t)
-  if (t ~ /"/ || t ~ /:[ ]*[>|][+-]?[0-9]*[ ]*(\001|$)/) { bad = 1; return }
+  if (t ~ /"/ || t ~ /:[ ]*[>|][+-]?[0-9]*[ ]*(\001|$)/) { bad = 1; worknext = 1; return }
   if (counting == "areas") {
     st = take("name"); ev = take("what"); w = take("open_question")
     if (mode == "facts" && !bad) print "area\t" flat(st) "\t" flat(ev) "\t" flat(w)
@@ -110,12 +114,15 @@ function step_close(   t, st, g, ev, w, isdone) {
   }
   isdone = (t ~ /(^|[ {,])done:[ ]*true([ ,}\001]|$)/)
   if (isdone) ndone++; else nopen++
-  if (mode != "facts" || counting != "next_steps" || isdone || t !~ /(^|[ {,])gate:/) return
+  if (mode != "facts" || counting != "next_steps" || isdone) return
+  if (t !~ /(^|[ {,])gate:/) { worknext = 1; return }
   st = take("step"); g = take("gate")
-  if (!bad) print "gated\t" top "\t" flat(rname) "\t" flat(st) "\t" flat(g)
+  if (bad) { worknext = 1; return }
+  print "gated\t" top "\t" flat(rname) "\t" flat(st) "\t" flat(g)
+  if (!worknext) print "ask\t" top "\t" flat(rname) "\t" flat(st) "\t" flat(g)
 }
 function steps_begin(line, key,   rest) {
-  counting = key; nopen = 0; ndone = 0; ctrue = 0; cfalse = 0; cother = 0; bad = 0; buf = ""; LI = -1
+  counting = key; worknext = 0; nopen = 0; ndone = 0; ctrue = 0; cfalse = 0; cother = 0; bad = 0; buf = ""; LI = -1
   rest = line; sub(/^[^:]*:/, "", rest); sub(/[ ]+#.*$/, "", rest); gsub(/^ +| +$/, "", rest)
   if (rest == "[]") counting_done = 1
   else if (rest != "") { bad = 1; counting_done = 1 }
@@ -272,6 +279,10 @@ blank { next }
     else if (k == "serves") rserves = val($0)
     else if (k == "area") rarea = val($0)
     else if (k == "owner") rowner = val($0)
+    else if (k == "asked" && mode == "facts") {
+      S = $0; ML = 0; asid = take("session"); aco = take("checkout")
+      print "asked\t" top "\t" flat(rname) "\t" flat(asid) "\t" flat(aco) "\t" flat(take("saved"))
+    }
     else if (k == "size") rsize = val($0)
     else if (k == "aspiration") { rasp = val($0); if (rasp ~ /^[>|][+-]?[0-9]*$/) rasp = "" }
     else if (k == "inferred") { rinf = val($0); gsub(/^\[|\]$|[ ]/, "", rinf) }

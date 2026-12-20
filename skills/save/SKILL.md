@@ -1,6 +1,6 @@
 ---
 name: save
-description: Save the board — feature status, decisions, blind spots, handoff — and commit it, any time; the session carries on afterwards. Use when the user says "/save", "save", "save state", "save progress", "checkpoint", "wrap up", "update status" or "write handoff", or when /wrap-up or /checkpoint runs. "/save quick" (or /checkpoint) is the zero-question version. Ending a session — relaying its work to new agents, clearing finished worktrees, closing it — is /relay and /close-up-shop, not this.
+description: Save the board — feature status, decisions, blind spots, handoff — and commit it, any time; the session carries on afterwards. Use when the user says "/save", "save", "save state", "save progress", "checkpoint", "wrap up", "update status", "write handoff", "park this" or "I'll pick this up another day", or when /wrap-up or /checkpoint runs. "/save quick" (or /checkpoint) is the zero-question version. Ending a session — relaying its work to new agents, clearing finished worktrees, closing it — is /relay and /close-up-shop, not this.
 ---
 
 # Save
@@ -53,6 +53,8 @@ Read the current `.continuity/feature-status.yml` and update the relevant sectio
   - If all steps are done and the work is at a clean stop, replace with a fresh list for the next phase of work.
   - If steps are plain strings, it's fine to rewrite the list as usual — or upgrade to `{step, done}` format if the work is clearly multi-session.
   - **Gates (optional):** add `gate: approval` to a step that needs the user's explicit go-ahead (prod deploy, data migration, spend), or `gate: "decision: <question>"` to a step blocked on an unmade choice. Startup and relay stop at gated steps.
+  - **Write the question to be answered cold.** `/startup` may show it days later, in a new session, with nothing else on screen. State the choice, what it costs, and your recommendation: `gate: "decision: build a 10-city pilot for about $0.05 in model spend? Recommended: yes"`, not `"decision: pilot go/no-go"`. For `gate: approval`, the step's own text does that job. If several questions are open at once, give each its own gated step, next to each other and before the work that depends on them; they are shown together.
+  - **Leave `asked` alone.** When the next open step is gated, continuity-save stamps the feature in `last_session.feature` with `asked: {session, checkout, saved}`, and removes it once that step is open work. So set `last_session.feature` to the feature that waits on the user.
 - **summary** — one-line current state
 - **in_progress** — set to a task description if mid-stream, `null` if at a clean stop
 - **owner** — set by a relay (`/relay`) or by a session that takes a mandate (startup). If this checkout is the owner and its chain is finished, or the user said "take over {feature}", set `owner` to this checkout's name (`basename "$(git rev-parse --show-toplevel)"`) or remove it when the work is at a clean stop.
@@ -88,6 +90,8 @@ Read the current decisions file for the worked-on feature. If it doesn't exist, 
 **Add new open questions** to the "Open" section:
 - Describe the question and any known constraints.
 - Example: "File browser refresh strategy: poll with timer vs FSEvents. FSEvents is more efficient but adds complexity."
+
+**For a question the user owes an answer to** (a gated step), the open item also holds the argument so far: your recommendation, what the user objected to or proposed, and what that changed. Write where the discussion ended up, not its history. If it overturned a line under "Decided", fix that line too. A fresh session has only this to go on.
 
 **Resolve open questions** that were answered during the session:
 - Move them to "Decided" with the resolution, or simply remove if no longer relevant.
@@ -189,6 +193,8 @@ Updated .continuity/:
   handoffs/canvas-types.md — removed (clean stop)
   SAVED: 5ee1f0c landed on origin/master (from feature-x)
 
+Waiting on you: {each question of a gated next step, in full — omit when there is none}
+
 Blind spots (7/10):
   • The WebKit content sizing workaround only applies to the split view — full-screen mode uses a different layout path
   • User prefers Finder-style navigation feel, not IDE-style
@@ -217,7 +223,7 @@ The mid-task version: capture what's been decided and where things stand, ask no
 
 1. **Picks the feature without asking:** the top-level `in_progress` feature, else `last_session.feature` if it is today's, else what the conversation worked on. If it genuinely can't tell, it takes the most recently active one and says so in the confirmation.
 2. **Updates `decisions/{feature}.md`** as Step 3 does: new decisions with their why, new open questions, `## Ruled out` lines for tested dead ends, resolved questions moved or removed, pruned past ~30 lines.
-3. **Updates only these board fields:** `last_session` (date, summary of the session so far, feature, `blind_spots` from a Step 4 retrospect), `next_steps` (mark `done: true`, append new ones) and `next`. It leaves `status`, `in_progress` and `summary` alone and writes no handoff: the session is continuing.
+3. **Updates only these board fields:** `last_session` (date, summary of the session so far, feature, `blind_spots` from a Step 4 retrospect), `next_steps` (mark `done: true`, append new ones, keep a gated step's question current, as Step 2 says) and `next`. It leaves `status`, `in_progress` and `summary` alone and writes no handoff: the session is continuing.
 4. **Saves:** `<continuity-save path> -m "continuity: checkpoint {feature}"`. Whatever its first line says (`SAVED …`, `SAVED LOCALLY`, `CONFLICT`, `SKIP`), report it as-is and move on: a conflict waits for the next full save, and the commit is safe on this branch meanwhile.
 5. **Returns:**
 
