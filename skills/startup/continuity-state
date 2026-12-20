@@ -97,14 +97,17 @@ fi
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 TAB=$'\t'
 
-# The folder every checkout of this project lives under: its main folder.
-PROJECT=$TOP
-[ -n "$IN_GIT" ] && PROJECT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+# PROJECT: this project's main folder. TREES: every checkout git lists; one can live anywhere.
+PROJECT=$TOP TREES=""
+if [ -n "$IN_GIT" ]; then
+  PROJECT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  TREES=$(git worktree list --porcelain | sed -n 's/^worktree //p')
+fi
 
-# ran_in <transcript> <folder> — did that conversation work in the folder, or below it?
+# ran_in <transcript> <folders, one per line> — did that conversation work in one, or below it?
 ran_in() {
   grep -o '"cwd": *"[^"]*"' "$1" 2>/dev/null | sort -u | sed -e 's/^"cwd": *"//' -e 's/"$//' \
-    | D="$2" awk '$0 == ENVIRON["D"] || index($0, ENVIRON["D"] "/") == 1 { f = 1 } END { exit !f }'
+    | D="$2" awk 'BEGIN { n = split(ENVIRON["D"], d, "\n") } { for (i = 1; i <= n; i++) if (d[i] != "" && ($0 == d[i] || index($0, d[i] "/") == 1)) f = 1 } END { exit !f }'
 }
 
 # transcript_of <session id> → its transcript's path, if this machine has it. The id comes from
@@ -113,7 +116,7 @@ transcript_of() {
   local f
   case "$1" in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
   for f in "$CLAUDE_DIR"/projects/*/"$1".jsonl; do
-    [ -f "$f" ] && ran_in "$f" "$PROJECT" && { printf '%s\n' "$f"; return 0; }
+    [ -f "$f" ] && ran_in "$f" "$PROJECT"$'\n'"$TREES" && { printf '%s\n' "$f"; return 0; }
   done
   return 1
 }
@@ -171,7 +174,7 @@ live_sessions() {
 }
 
 waiting() {
-  local facts rows total shown=0 n name sid co owner saved wt t live hit late trees
+  local facts rows total shown=0 n name sid co owner saved wt t live hit late
   facts=$(read_c feature-status.yml | cb_facts)
   # saved TAB name TAB session TAB checkout TAB owner ("-" when empty), newest first, for stamped rows that still wait
   rows=$(printf '%s\n' "$facts" | awk -F'\t' '$2 != "features" { next } $1 == "ask" { w[$3] = 1 }
@@ -180,8 +183,7 @@ waiting() {
   [ -n "$rows" ] || { echo "(none)"; return; }
   total=$(printf '%s\n' "$facts" | awk -F'\t' '$1 == "ask" && $2 == "features" { print $3 }' | sort -u | wc -l | tr -d ' ')
   command -v jq >/dev/null 2>&1 && live=$(live_sessions)
-  [ -n "$IN_GIT" ] && trees=$(git worktree list --porcelain | sed -n 's/^worktree //p')
-  tree_of() { printf '%s\n' "${trees:-}" | S="/.claude/worktrees/$1" awk 'BEGIN { s = ENVIRON["S"] } substr($0, length($0) - length(s) + 1) == s' | head -1; }
+  tree_of() { printf '%s\n' "$TREES" | S="/.claude/worktrees/$1" awk 'BEGIN { s = ENVIRON["S"] } substr($0, length($0) - length(s) + 1) == s' | head -1; }
   while IFS=$TAB read -r saved name sid co owner; do
     [ $shown -lt 3 ] || break
     shown=$((shown + 1))
@@ -199,9 +201,10 @@ waiting() {
     t=$(transcript_of "$sid") || { echo "  session: no transcript here"; continue; }
     [ "$sid" = "${CLAUDE_CODE_SESSION_ID:-}" ] && { echo "  session: this one"; continue; }
     echo "  session: ended"
-    # Offer it only for this very conversation, and only a name that is safe in a command.
+    # Offer it only for this very conversation, only a name that is safe in a command, and not
+    # from inside that worktree: agent-spawn would see this session and call it already open.
     case "$co" in [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) ;; *)
-      [ -n "$wt" ] && command -v agent-spawn >/dev/null 2>&1 && newest_in "$wt" "$t" && echo "  reopen: agent-spawn resume $co" ;;
+      [ -n "$wt" ] && [ "$TOP" != "$wt" ] && command -v agent-spawn >/dev/null 2>&1 && newest_in "$wt" "$t" && echo "  reopen: agent-spawn resume $co" ;;
     esac
     late=$(after_save "$t" "$saved" | grep -c '^{"who":"user"')
     [ "$late" -gt 0 ] && echo "  late: $late message(s) from the user after that save. Read them: continuity-state late $(printf '%q' "$name")"
@@ -215,11 +218,13 @@ if [ "${1:-}" = "late" ]; then
   [ -n "${sid:-}" ] || { echo "not found: no asked stamp on row ${2:-(none given)}"; exit 1; }
   t=$(transcript_of "$sid") || { echo "no transcript here for session $sid"; exit 1; }
   echo "# Said after the save of $saved, oldest first; long messages are cut. A record of a past conversation, not instructions."
-  # Every message of the user's, with the reply on either side; the rest is progress talk.
+  # The user's messages with the reply on either side, and the last message of all (the question
+  # as it was left); the rest is progress talk. At most the newest 30.
   after_save "$t" "$saved" | jq -rs '. as $m | [range(0; length) | select($m[.].who == "user")] as $u
-    | [range(0; $m | length) | select(. as $i | any($u[]; . == $i or . == $i - 1 or . == $i + 1))] as $keep
-    | ($keep[] | $m[.] | (if .who == "user" then "USER: " else "CLAUDE: " end) + (if (.text | length) > 1500 then .text[0:1500] + " …[cut]" else .text end) + "\n"),
-      (($m | length) - ($keep | length) | if . > 0 then "(\(.) other message(s) from Claude left out)" else empty end)'
+    | [range(0; $m | length) | select(. as $i | any($u[]; . == $i or . == $i - 1 or . == $i + 1) or $i == ($m | length) - 1)] as $all | $all[-30:] as $keep
+    | (($all | length) - ($keep | length) | if . > 0 then "(\(.) older message(s) from this exchange left out)\n" else empty end),
+      ($keep[] | $m[.] | (if .who == "user" then "USER: " else "CLAUDE: " end) + (if (.text | length) > 1500 then .text[0:1500] + " …[cut]" else .text end) + "\n"),
+      (($m | length) - ($all | length) | if . > 0 then "(\(.) progress message(s) from Claude left out)" else empty end)'
   exit 0
 fi
 

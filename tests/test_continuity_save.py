@@ -518,5 +518,15 @@ row = remote_file(clone, BOARD).split('  other:')[0]
 expect('38 answered elsewhere: cleared', rc == 0 and 'Build it' in row and 'asked:' not in row, row)
 shutil.rmtree(root)
 
+# 39. A question the board reader can't follow is not an answered one: its stamp stays.
+root, remote, clone, wt = board_setup(steps=OPEN)
+write(f'{wt}/{BOARD}', board('asks', GATED)); ssave(wt, 'sess-1')
+b = open(f'{wt}/{BOARD}').read()
+write(f'{wt}/{BOARD}', b.replace(GATED, '      - step: "Decide"\n        gate: >-\n          decision: build it,\n          or stop?\n        done: false\n', 1).replace('feature: pilot', 'feature: other'))
+rc, out = ssave(wt, 'sess-2')
+row = remote_file(clone, BOARD).split('  other:')[0]
+expect('39 unreadable steps keep the stamp', rc == 0 and 'or stop?' in row and 'sess-1' in row, row)
+shutil.rmtree(root)
+
 print('\nFAILED:', fails if fails else 'none')
 sys.exit(1 if fails else 0)

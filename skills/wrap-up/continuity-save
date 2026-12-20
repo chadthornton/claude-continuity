@@ -67,7 +67,7 @@ BRANCH=$(git symbolic-ref --short -q HEAD || echo "(detached)")
 #     This session asked when it rewrote last_session to name the row, or changed the row's
 #     questions. "Rewrote" is judged against origin's board (a checkout may have just taken a
 #     peer's edits over) and HEAD's, except under --resolve, whose commit already holds them.
-#     A stamp goes when its row no longer waits. An edit to any other line is thrown away.
+#     A stamp goes when its row no longer waits (steps that can't be read prove nothing). An edit to any other line is thrown away.
 BOARD=.continuity/feature-status.yml
 BOARD_BEFORE=""   # the board as the session left it, when a stamp changed it
 last_session_of() { awk '/^last_session:/ { on = 1; print; next } /^[^ #]/ { on = 0 } on'; }
@@ -91,13 +91,13 @@ asked_step() {
     $2 != "features" { next }
     $1 == "row" { seen[file, $3] = 1 }
     $1 == "ask" { asks[file, $3] = asks[file, $3] $4 "\001" $5 "\002" }
-    file == 1 && $1 == "row" { rows[++n] = $3 }
+    file == 1 && $1 == "row" { rows[++n] = $3; readable[$3] = $9 }
     file == 1 && $1 == "asked" { stamped[$3] = 1 }
     # an older board (2 HEAD, 3 origin) that has the row with other questions, or no such board
     function moved(b, r) { return !has[b] || ((b, r) in seen && asks[b, r] != asks[1, r]) }
     $1 == "row" { has[file] = 1 }
     END { for (i = 1; i <= n; i++) { r = rows[i]
-      if (asks[1, r] == "") { if (r in stamped) print "clear\t" r }
+      if (asks[1, r] == "") { if (r in stamped && readable[r]) print "clear\t" r }
       else if (r == ENVIRON["F"] || ((has[2] || has[3]) && moved(2, r) && moved(3, r))) print "stamp\t" r } }
   ' "$tmp/old.facts" "$tmp/head.facts" "$tmp/origin.facts" > "$tmp/todo"
   co=$(basename "$PWD"); co=${co//\\/}; co=${co//\"/}

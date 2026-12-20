@@ -430,6 +430,27 @@ expect('W11 other project: as if absent', 'no transcript here' in sec[sec.index(
 expect('W11 no raw shell text in a command', 'resume bake; rm' not in sec and 'late x;touch' not in sec, sec)
 shutil.rmtree(root)
 
+# W12. Claude's closing message is the question as the conversation left it: always printed.
+root, repo = wsetup(wrow('bakeoff', 'old-1', 'bake'))
+transcript(root, 'old-1', said('user', '60 is too many', at % 1) + ''.join(said('assistant', f'reading {i}', at % 2) for i in range(5)) + said('assistant', 'FINAL: their count instead?', at % 3))
+late = wstate(root, repo, 'late', 'bakeoff')[1]
+expect('W12 closing message kept', 'FINAL: their count' in late and 'reading 3' not in late, late)
+# W13. Bounded, newest kept, and it says so.
+transcript(root, 'old-1', ''.join(said('user', f'u{i}. ' + 'x' * 1400, at % 1) + said('assistant', f'a{i}. ' + 'y' * 1400, at % 1) for i in range(80)))
+late = wstate(root, repo, 'late', 'bakeoff')[1]
+expect('W13 capped at the newest', len(late) < 60000 and 'u79.' in late and 'a79.' in late and 'u2.' not in late and 'older' in late, (len(late), late[:200]))
+# W14. Run inside the worktree that asked, agent-spawn would find it already open: no reopen.
+sec = section(wstate(root, f'{repo}/.claude/worktrees/bake')[1], 'waiting')
+expect('W14 no reopen from inside that worktree', 'session: ended' in sec and 'reopen:' not in sec, sec)
+shutil.rmtree(root)
+# W15. A worktree kept outside the main folder is still this project.
+root, repo = wsetup(wrow('sib', 'old-s', 'sib'))
+git(repo, 'worktree', 'add', '-q', '-b', 'sib', f'{root}/sib')
+transcript(root, 'old-s', TALK, folder='-sib', cwd=f'{root}/sib')
+sec = section(wstate(root, repo)[1], 'waiting')
+expect('W15 outside worktree found', 'session: ended' in sec and 'late: 2' in sec, sec)
+shutil.rmtree(root)
+
 # W7. Nothing stamped: the section says none, so boards from before this read as they did.
 root, repo = wsetup('  unstamped:\n    next_steps:\n' + ASK)
 expect('W7 none', section(wstate(root, repo)[1], 'waiting') == '(none)', '')
